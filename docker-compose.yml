@@ -1,0 +1,15 @@
+services:
+  cemread:
+    build: .
+    image: cemread:latest
+    container_name: cemread
+    ports:
+      - "3847:3847"
+    volumes:
+      # PDF dosyalarını ve config.json ayarlarını kalıcı olarak saklar
+      - ./data:/data
+    environment:
+      - PORT=3847
+      - CEMREAD_DATA_DIR=/data
+      - CEMREAD_CONFIG_PATH=/data/config.json
+    restart: unless-stopped

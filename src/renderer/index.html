@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="sepia">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self';" />
+  <title>CemRead - ReadLikeCem</title>
+  <link rel="stylesheet" href="../../node_modules/pdfjs-dist/web/pdf_viewer.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- GPU SVG Filter for exact PDF Paper & Auto-Contrast Ink Recoloring -->
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute;pointer-events:none;">
+    <defs>
+      <filter id="kenar-paper-filter" color-interpolation-filters="sRGB">
+        <feColorMatrix id="kpf-step1" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" />
+        <feColorMatrix id="kpf-step2" type="hueRotate" values="0" />
+        <feColorMatrix id="kpf-step3" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" />
+      </filter>
+    </defs>
+  </svg>
+
+  <div id="app" class="app-shell">
+    <!-- Top Toolbar -->
+    <header class="toolbar">
+      <div class="toolbar-group">
+        <button id="btn-sidebar" class="icon-btn" title="Kenar Çubuğu (Notlar & İçindekiler)">
+          <svg viewBox="0 0 24 24"><path d="M3 5h18v2H3V5zm0 6h18v2H3v-2zm0 6h18v2H3v-2z"/></svg>
+        </button>
+        <button id="btn-open" class="tool-btn" title="PDF veya EPUB Aç (Ctrl+O)">
+          <svg viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>
+          <span>Aç</span>
+        </button>
+        <button id="btn-save" class="tool-btn primary-soft" title="PDF'e Gömerek Kaydet (Ctrl+S)" disabled>
+          <svg viewBox="0 0 24 24"><path d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"/></svg>
+          <span>Kaydet</span>
+          <span id="dirty-dot" class="dirty-dot hidden" title="Kaydedilmemiş değişiklikler var"></span>
+        </button>
+        <button id="btn-save-as" class="icon-btn" title="Farklı Kaydet (Ctrl+Shift+S)" disabled>
+          <svg viewBox="0 0 24 24"><path d="M19 12v7H5v-7H3v7a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/></svg>
+        </button>
+        <div class="divider"></div>
+        <button id="btn-undo" class="icon-btn" title="Geri Al (Ctrl+Z)" disabled>
+          <svg viewBox="0 0 24 24"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg>
+        </button>
+        <button id="btn-redo" class="icon-btn" title="Yinele (Ctrl+Y)" disabled>
+          <svg viewBox="0 0 24 24"><path d="M18.4 10.6C16.55 8.99 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16c1.05-3.19 4.05-5.5 7.6-5.5 1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z"/></svg>
+        </button>
+      </div>
+
+      <!-- Center: Page Nav + Zoom -->
+      <div class="toolbar-group center-group">
+        <div class="nav-pill">
+          <button id="btn-prev-page" class="icon-btn small" title="Önceki Sayfa" disabled>‹</button>
+          <input id="page-input" type="number" min="1" value="1" disabled aria-label="Sayfa Numarası" />
+          <span class="page-sep">/</span>
+          <span id="page-count">0</span>
+          <button id="btn-next-page" class="icon-btn small" title="Sonraki Sayfa" disabled>›</button>
+        </div>
+
+        <div class="nav-pill">
+          <button id="btn-zoom-out" class="icon-btn small" title="Uzaklaştır (Ctrl+-)" disabled>−</button>
+          <span id="zoom-label" class="zoom-label">125%</span>
+          <button id="btn-zoom-in" class="icon-btn small" title="Yakınlaştır (Ctrl++)" disabled>+</button>
+          <button id="btn-zoom-fit" class="icon-btn small" title="Genişliğe Sığdır" disabled>⤢</button>
+        </div>
+
+        <div class="segmented" id="view-mode-control" title="Sayfa Düzeni: Tek Sayfa veya 1 Karede 2 Sayfa">
+          <button data-view="single" class="seg-btn active" title="Tek Sayfa Görünümü">Tek</button>
+          <button data-view="double" class="seg-btn" title="Çift Sayfa Görünümü (1 karede 2 sayfa)">Çift</button>
+        </div>
+
+        <button id="btn-region-mode" class="tool-btn region-mode-btn" title="Resim / Taranmış PDF Bölge Çizim Modu (veya herhangi bir sayfada Alt + Sürükle)" disabled>
+          <svg viewBox="0 0 24 24"><path d="M3 5a2 2 0 0 1 2-2h3v2H5v3H3V5zm13-2h3a2 2 0 0 1 2 2v3h-2V5h-3V3zM3 16h2v3h3v2H5a2 2 0 0 1-2-2v-3zm16 3v-3h2v3a2 2 0 0 1-2 2h-3v-2h3z"/></svg>
+          <span>Bölge</span>
+        </button>
+
+        <button id="btn-fill-toggle" class="tool-btn region-mode-btn" title="PDF Form Doldur & İmzala (Metin, Tik, İmza, AcroForm)" disabled>
+          <svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+          <span>Doldur</span>
+        </button>
+      </div>
+
+      <!-- Right: Notes Visibility, Themes, Reading Mode, Search, Settings -->
+      <div class="toolbar-group right-group">
+        <div class="segmented" id="note-visibility-control" title="Kenar Notu Görünümü (H tuşu ile değiştir)">
+          <button data-mode="pinned" class="seg-btn active" title="Notları tıklanabilir alt çizgiye çevirir (sadece 📌 sabitlediklerin açık kalır)">Çizgi</button>
+          <button data-mode="all" class="seg-btn" title="Tüm kenar notlarını baloncuk olarak açık göster">Tümü</button>
+          <button data-mode="hidden" class="seg-btn" title="Tüm kenar notlarını ve çizgilerini gizle">Gizle</button>
+        </div>
+
+        <button id="btn-add-note" class="tool-btn accent-soft" title="Kenar Notu Ekle (N)" disabled>
+          <svg viewBox="0 0 24 24"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-3 9h-4v4h-2v-4H7V9h4V5h2v4h4v2z"/></svg>
+          <span>Not</span>
+        </button>
+
+        <div class="divider"></div>
+
+        <select id="theme-select" class="theme-select" title="Göz Dostu Arka Plan Teması">
+          <option value="sepia">☕ Sıcak Kağıt</option>
+          <option value="sage">🌿 Adaçayı</option>
+          <option value="dark">🌙 Gece Modu</option>
+          <option value="amber">🕯️ Amber Gece</option>
+          <option value="light">☀️ Aydınlık</option>
+        </select>
+
+        <button id="btn-paper-color" class="tool-btn paper-color-btn" title="PDF Kağıt Rengi & Otomatik Yazı Kontrastı">
+          <span id="toolbar-paper-swatch" class="paper-swatch-dot"></span>
+          <span>Kağıt</span>
+        </button>
+
+        <button id="btn-reading-mode" class="icon-btn" title="Metin Akışı / Font Okuma Modu" disabled>
+          <svg viewBox="0 0 24 24"><path d="M4 5h16v2H4V5zm0 4h10v2H4V9zm0 4h16v2H4v-2zm0 4h12v2H4v-2z"/></svg>
+        </button>
+
+        <button id="btn-search" class="icon-btn" title="Belgede Ara (Ctrl+F)" disabled>
+          <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+        </button>
+
+        <button id="btn-settings" class="icon-btn" title="Ayarlar, Kısayollar ve config.json">
+          <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.31.06-.63.06-.94 0-.31-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Single-Key Shortcut Ribbon (Compact, minimal, scrollbar-free) -->
+    <div id="shortcut-ribbon" class="shortcut-ribbon">
+      <div id="ribbon-chips" class="ribbon-chips"></div>
+      <button id="btn-ribbon-config" class="ribbon-edit-btn" title="Tuşları ve renkleri özelleştir">⚙</button>
+    </div>
+
+    <!-- Collapsible Fill & Sign Bar (Hidden until user clicks Doldur) -->
+    <div id="fill-bar" class="fill-bar hidden">
+      <div class="fill-bar-group">
+        <span class="fill-bar-title">Form Doldur &amp; İmzala:</span>
+        <button class="fill-tool-btn active" data-fill-tool="none" title="Normal okuma / mevcut alanları taşı">↖ Seç</button>
+        <button class="fill-tool-btn" data-fill-tool="freetext" title="Sayfada herhangi bir yere tıkla ve yazı yaz">T Metin</button>
+        <button class="fill-tool-btn" data-fill-tool="check" title="Onay kutusuna tıkla ve tik koy">✓ Tik</button>
+        <button class="fill-tool-btn" data-fill-tool="cross" title="Kutuya çarpı koy">✗ Çarpı</button>
+        <button class="fill-tool-btn" data-fill-tool="signature" title="Sayfaya imzanı yerleştir">✒ İmza</button>
+        <button id="btn-edit-signature" class="ghost-btn small-btn" title="Yeni imza çiz veya PNG yükle">İmza Çiz/Yükle</button>
+      </div>
+      <div class="fill-bar-group">
+        <label class="fill-opt">
+          <span>Boyut:</span>
+          <select id="fill-font-size">
+            <option value="11">11</option>
+            <option value="13">13</option>
+            <option value="15" selected>15</option>
+            <option value="18">18</option>
+            <option value="22">22</option>
+          </select>
+        </label>
+        <label class="fill-opt">
+          <span>Renk:</span>
+          <input id="fill-ink-color" type="color" value="#111827" />
+        </label>
+        <button id="btn-flatten-save" class="secondary-btn small-btn" title="Yazdığın metin, form alanları ve imzaları kalıcı olarak kilitleyip yeni PDF kaydet">🔒 Düzleştir &amp; Kaydet</button>
+        <button id="btn-close-fill" class="icon-btn small" title="Doldurma çubuğunu kapat">✕</button>
+      </div>
+    </div>
+
+    <!-- Search Floating Bar -->
+    <div id="search-bar" class="search-bar hidden">
+      <input id="search-input" type="text" placeholder="Belgede ara..." />
+      <span id="search-status" class="search-status">0/0</span>
+      <button id="btn-search-prev" class="icon-btn small" title="Önceki (Shift+Enter)">↑</button>
+      <button id="btn-search-next" class="icon-btn small" title="Sonraki (Enter)">↓</button>
+      <button id="btn-search-close" class="icon-btn small" title="Kapat (Esc)">✕</button>
+    </div>
+
+    <!-- Main Body -->
+    <div class="workspace">
+      <!-- Collapsible Left Sidebar -->
+      <aside id="sidebar" class="sidebar collapsed">
+        <div class="sidebar-tabs">
+          <button class="sidebar-tab active" data-tab="notes">Notlar <span id="annot-count-badge" class="badge">0</span></button>
+          <button class="sidebar-tab" data-tab="vocab">Lügat <span id="vocab-count-badge" class="badge">0</span></button>
+          <button class="sidebar-tab" data-tab="outline">İçindekiler</button>
+        </div>
+        <div id="sidebar-notes" class="sidebar-panel active">
+          <div class="sidebar-filter">
+            <input id="sidebar-search" type="text" placeholder="Notlarda ara..." />
+            <label class="checkbox-inline">
+              <input id="sidebar-only-notes" type="checkbox" />
+              <span>Sadece notlular</span>
+            </label>
+          </div>
+          <div id="annotations-list" class="annotations-list"></div>
+        </div>
+        <div id="sidebar-vocab" class="sidebar-panel">
+          <div class="vocab-scope-bar">
+            <div class="segmented" id="vocab-scope-control">
+              <button data-vscope="book" class="seg-btn active">Bu Kitap</button>
+              <button data-vscope="all" class="seg-btn">Kül (Tümü)</button>
+            </div>
+            <div class="vocab-export-btns">
+              <button id="btn-vocab-export-anki" class="ghost-btn small-btn" title="Anki (.tsv) olarak dışa aktar">Anki</button>
+              <button id="btn-vocab-export-md" class="ghost-btn small-btn" title="Markdown (.md) olarak dışa aktar">MD</button>
+            </div>
+          </div>
+          <div class="sidebar-filter">
+            <input id="vocab-search" type="text" placeholder="Kelime veya anlam ara..." />
+          </div>
+          <div id="vocab-list" class="annotations-list"></div>
+        </div>
+        <div id="sidebar-outline" class="sidebar-panel">
+          <div id="outline-tree" class="outline-tree"></div>
+        </div>
+      </aside>
+
+      <!-- Scrollable PDF Canvas + Margin Stage Container -->
+      <main id="viewer-container" class="viewer-container">
+        <!-- Empty / Welcome Screen -->
+        <div id="welcome-screen" class="welcome-screen">
+          <div class="welcome-card">
+            <div class="welcome-logo">
+              <img src="../../assets/icon.png" alt="CemRead" />
+            </div>
+            <h1>CemRead <span class="brand-sub">- ReadLikeCem</span></h1>
+            <p class="welcome-sub">
+              <strong>PDF</strong> ve <strong>EPUB</strong> kitaplarında metni (veya taranmış sayfalarda bölgeyi) seç, tek harfle altını çiz ya da boya.<br />
+              Tüm çalışman <strong>doğrudan dosyanın içine gömülür</strong> — paylaştığın herkes görür.
+            </p>
+            <div class="welcome-actions">
+              <button id="btn-welcome-open" class="primary-btn">PDF / EPUB Aç</button>
+              <button id="btn-welcome-settings" class="secondary-btn">Tuş & Renk Ayarları</button>
+            </div>
+            <p class="drop-hint">veya bir PDF / EPUB dosyasını doğrudan bu pencereye sürükleyip bırak</p>
+            <div id="recent-files-box" class="recent-files hidden">
+              <h3>Son Açılanlar</h3>
+              <ul id="recent-files-list"></ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pages Render Target -->
+        <div id="pages-container" class="pages-container hidden"></div>
+      </main>
+    </div>
+
+    <!-- Floating Quick-Action Popover for Clicked Annotation -->
+    <div id="annot-popover" class="annot-popover hidden">
+      <div class="popover-colors" id="popover-colors"></div>
+      <button id="pop-note" class="pop-btn" title="Kenar Notu Ekle / Düzenle">💬 Not</button>
+      <button id="pop-vocab" class="pop-btn" title="Anlamı Düzenle / Lügat'a Ekle">📖 Lügat</button>
+      <button id="pop-ai-explain" class="pop-btn hidden" title="AI ile Yorumla">✨</button>
+      <button id="pop-delete" class="pop-btn danger" title="Sil">🗑 Sil</button>
+    </div>
+
+    <!-- Floating Hover Dictionary Card for Dotted Vocab Words -->
+    <div id="vocab-tooltip" class="vocab-tooltip hidden">
+      <div class="vocab-tip-head">
+        <strong id="vocab-tip-word"></strong>
+        <span id="vocab-tip-phonetic" class="vocab-tip-phonetic"></span>
+        <span id="vocab-tip-source" class="vocab-tip-source"></span>
+      </div>
+      <div id="vocab-tip-meaning" class="vocab-tip-meaning"></div>
+    </div>
+
+    <!-- Inline Vocab Meaning Quick Editor Modal -->
+    <div id="vocab-edit-modal" class="modal-backdrop hidden">
+      <div class="modal-dialog small-dialog">
+        <div class="modal-header">
+          <h2>📖 Lügat — <span id="vocab-edit-word-title"></span></h2>
+          <button id="btn-close-vocab-edit" class="icon-btn">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="form-row">
+            <label>Kelime / Terim</label>
+            <input id="inp-vocab-word" type="text" />
+          </div>
+          <div class="form-row">
+            <label>Anlamı</label>
+            <textarea id="inp-vocab-meaning" class="vocab-edit-textarea" rows="3" placeholder="Anlamını yaz veya aşağıdan otomatik çek..."></textarea>
+          </div>
+          <div id="vocab-edit-context" class="vocab-context-preview"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-vocab-redefine" class="secondary-btn">↻ Otomatik Çek</button>
+          <button id="btn-vocab-edit-save" class="primary-btn">Kaydet</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Signature Drawing & PNG Upload Modal -->
+    <div id="signature-modal" class="modal-backdrop hidden">
+      <div class="modal-dialog small-dialog" style="width:520px;">
+        <div class="modal-header">
+          <h2>✒ İmza Çiz veya PNG Yükle</h2>
+          <button id="btn-close-sig" class="icon-btn">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="sig-tools-row">
+            <span>Mürekkep:</span>
+            <button class="sig-color-btn active" data-sig-color="#111827" style="background:#111827" title="Siyah"></button>
+            <button class="sig-color-btn" data-sig-color="#1E3A8A" style="background:#1E3A8A" title="Lacivert"></button>
+            <button id="btn-sig-clear" class="ghost-btn small-btn" style="margin-left:auto;">Temizle</button>
+            <label class="secondary-btn small-btn" style="cursor:pointer;">
+              PNG Yükle
+              <input id="inp-sig-file" type="file" accept="image/png,image/webp,image/jpeg" style="display:none;" />
+            </label>
+          </div>
+          <canvas id="sig-canvas" class="sig-canvas" width="470" height="170"></canvas>
+          <p class="section-desc" style="margin:8px 0 0 0;">İmzan şeffaf arka planla kaydedilir; ardından PDF'te istediğin yere tıklayarak yerleştirebilirsin.</p>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-sig-cancel" class="ghost-btn">İptal</button>
+          <button id="btn-sig-use" class="primary-btn">İmzayı Kullan</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating Quick Paper Color Popover -->
+    <div id="paper-popover" class="paper-popover hidden">
+      <div class="paper-pop-head">
+        <strong>PDF Kağıt & Yazı Rengi</strong>
+        <label class="switch-inline">
+          <input id="pop-paper-enabled" type="checkbox" />
+          <span>Aktif</span>
+        </label>
+      </div>
+      <div class="paper-presets" id="pop-paper-presets">
+        <button class="paper-preset" data-paper="#F5ECD7" title="Krem Kağıt" style="background:#F5ECD7"></button>
+        <button class="paper-preset" data-paper="#EDE0C4" title="Eski Kitap" style="background:#EDE0C4"></button>
+        <button class="paper-preset" data-paper="#E4F0E5" title="Yumuşak Yeşil" style="background:#E4F0E5"></button>
+        <button class="paper-preset" data-paper="#E6EEF6" title="Buz Mavisi" style="background:#E6EEF6"></button>
+        <button class="paper-preset" data-paper="#EAE7EE" title="Yumuşak Lavanta" style="background:#EAE7EE"></button>
+        <button class="paper-preset" data-paper="#16202E" title="Gece Lacivert" style="background:#16202E"></button>
+        <button class="paper-preset" data-paper="#16221B" title="Orman Koyu" style="background:#16221B"></button>
+        <button class="paper-preset" data-paper="#1B1D22" title="Kömür Siyah" style="background:#1B1D22"></button>
+      </div>
+      <div class="paper-picker-row">
+        <label>
+          <span>Kağıt Rengi</span>
+          <input id="pop-paper-color" type="color" value="#F5ECD7" />
+        </label>
+        <label>
+          <span>Yazı Rengi</span>
+          <input id="pop-ink-color" type="color" value="#231D15" />
+        </label>
+      </div>
+      <label class="checkbox-inline" style="margin-top:4px;">
+        <input id="pop-auto-ink" type="checkbox" checked />
+        <span>Yazı rengini kağıda göre otomatik seç</span>
+      </label>
+      <div id="pop-contrast-badge" class="contrast-badge">Kontrast: —</div>
+      <div class="paper-pop-foot">
+        <button id="pop-paper-reset" class="ghost-btn small-btn">Tema Rengine Dön</button>
+      </div>
+    </div>
+
+    <!-- Reflow / Font Reading Mode Overlay -->
+    <div id="reading-overlay" class="reading-overlay hidden">
+      <div class="reading-header">
+        <div class="reading-title">Okuma Modu (Metin Akışı) — Sayfa <span id="reading-page-num">1</span></div>
+        <div class="reading-controls">
+          <select id="reading-font-select" title="Yazı Tipi">
+            <option value="Georgia, serif">Georgia (Serif)</option>
+            <option value="'Palatino Linotype', 'Book Antiqua', serif">Palatino (Kitap)</option>
+            <option value="'Segoe UI', system-ui, sans-serif">Segoe UI (Modern)</option>
+            <option value="Verdana, Geneva, sans-serif">Verdana (Geniş & Rahat)</option>
+            <option value="Consolas, 'Courier New', monospace">Consolas (Eşit Aralıklı)</option>
+          </select>
+          <button id="reading-font-dec" class="icon-btn small" title="Yazıyı Küçült">A−</button>
+          <span id="reading-font-size-label">18px</span>
+          <button id="reading-font-inc" class="icon-btn small" title="Yazıyı Büyüt">A+</button>
+          <button id="reading-prev" class="tool-btn">‹ Önceki</button>
+          <button id="reading-next" class="tool-btn">Sonraki ›</button>
+          <button id="reading-close" class="tool-btn">✕ Kapat</button>
+        </div>
+      </div>
+      <article id="reading-content" class="reading-content"></article>
+    </div>
+
+    <!-- Settings & Keybinding Config Modal -->
+    <div id="settings-modal" class="modal-backdrop hidden">
+      <div class="modal-dialog">
+        <div class="modal-header">
+          <h2>Ayarlar & Kısayollar</h2>
+          <button id="btn-close-settings" class="icon-btn">✕</button>
+        </div>
+
+        <div class="modal-tabs">
+          <button class="modal-tab active" data-mtab="shortcuts">Tuş Kısayolları</button>
+          <button class="modal-tab" data-mtab="appearance">Görünüm & Font</button>
+          <button class="modal-tab" data-mtab="ai">AI &amp; Sözlük</button>
+          <button class="modal-tab" data-mtab="general">Kayıt & Config</button>
+        </div>
+
+        <div class="modal-body">
+          <!-- Tab: Shortcuts -->
+          <section class="modal-section active" data-msection="shortcuts">
+            <p class="section-desc">
+              PDF'te bir metin seçtikten sonra aşağıdaki <strong>tek bir harfe</strong> basarak anında altını çizebilir, boyayabilir veya kenar notu açabilirsin. İstediğin kadar harf ve renk ekleyebilirsin.
+            </p>
+            <div class="shortcuts-table-wrap">
+              <table class="shortcuts-table">
+                <thead>
+                  <tr>
+                    <th>Tuş</th>
+                    <th>İşlem</th>
+                    <th>Renk</th>
+                    <th>Opaklık</th>
+                    <th>Etiket</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="shortcuts-tbody"></tbody>
+              </table>
+            </div>
+            <div class="section-actions">
+              <button id="btn-add-shortcut" class="secondary-btn">+ Yeni Harf / Renk Ekle</button>
+              <button id="btn-reset-shortcuts" class="ghost-btn">Varsayılanlara Sıfırla</button>
+            </div>
+          </section>
+
+          <!-- Tab: Appearance -->
+          <section class="modal-section" data-msection="appearance">
+            <div class="form-row">
+              <label>Göz Dostu Tema</label>
+              <div class="theme-cards" id="theme-cards">
+                <button class="theme-card" data-theme-pick="sepia"><span class="swatch sepia"></span>Sıcak Kağıt</button>
+                <button class="theme-card" data-theme-pick="sage"><span class="swatch sage"></span>Adaçayı</button>
+                <button class="theme-card" data-theme-pick="dark"><span class="swatch dark"></span>Gece Modu</button>
+                <button class="theme-card" data-theme-pick="amber"><span class="swatch amber"></span>Amber Gece</button>
+                <button class="theme-card" data-theme-pick="light"><span class="swatch light"></span>Aydınlık</button>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <label>PDF Kağıt Rengi & Otomatik Yazı Kontrastı</label>
+              <div class="paper-settings-card">
+                <label class="checkbox-inline" style="margin-bottom:10px;">
+                  <input id="inp-paper-enabled" type="checkbox" />
+                  <span><strong>Özel PDF Kağıt Rengi Kullan</strong> (Beyaz PDF kağıdını seçtiğin renge boyar)</span>
+                </label>
+                <div class="paper-picker-row">
+                  <label>
+                    <span>Kağıt Rengi</span>
+                    <input id="inp-paper-color" type="color" value="#F5ECD7" />
+                  </label>
+                  <label>
+                    <span>Yazı / Mürekkep Rengi</span>
+                    <input id="inp-ink-color" type="color" value="#231D15" />
+                  </label>
+                </div>
+                <label class="checkbox-inline" style="margin-top:8px;">
+                  <input id="inp-auto-ink" type="checkbox" checked />
+                  <span>Yazı rengini kağıt rengine göre otomatik belirle (görünmezlik korumalı)</span>
+                </label>
+                <div id="settings-contrast-badge" class="contrast-badge" style="margin-top:8px;">Kontrast: —</div>
+              </div>
+            </div>
+
+            <div class="form-row two-col">
+              <div>
+                <label>Sayfa Parlaklığı: <strong id="lbl-brightness">98%</strong></label>
+                <input id="inp-brightness" type="range" min="65" max="115" value="98" />
+              </div>
+              <div>
+                <label>Sayfa Kontrastı: <strong id="lbl-contrast">100%</strong></label>
+                <input id="inp-contrast" type="range" min="75" max="130" value="100" />
+              </div>
+            </div>
+
+            <div class="form-row two-col">
+              <div>
+                <label>Kenar Notu Yazı Tipi</label>
+                <select id="inp-note-font">
+                  <option value="Georgia, serif">Georgia (Kitap)</option>
+                  <option value="'Segoe UI', system-ui, sans-serif">Segoe UI</option>
+                  <option value="'Palatino Linotype', serif">Palatino</option>
+                  <option value="Verdana, sans-serif">Verdana</option>
+                  <option value="Consolas, monospace">Consolas</option>
+                </select>
+              </div>
+              <div>
+                <label>Kenar Notu Boyutu: <strong id="lbl-note-size">13px</strong></label>
+                <input id="inp-note-size" type="range" min="11" max="18" value="13" />
+              </div>
+            </div>
+
+            <div class="form-row two-col">
+              <div>
+                <label>Arayüz Yazı Tipi</label>
+                <select id="inp-ui-font">
+                  <option value="'Segoe UI', system-ui, sans-serif">Segoe UI (Varsayılan)</option>
+                  <option value="Verdana, Geneva, sans-serif">Verdana</option>
+                  <option value="Georgia, serif">Georgia</option>
+                  <option value="Tahoma, sans-serif">Tahoma</option>
+                </select>
+              </div>
+              <div>
+                <label>Varsayılan Not Görünürlüğü</label>
+                <select id="inp-default-vis">
+                  <option value="pinned">Tıklanabilir Çizgi (+ Sabitliler Açık)</option>
+                  <option value="all">Tümü Açık</option>
+                  <option value="hidden">Gizli</option>
+                </select>
+              </div>
+            </div>
+          </section>
+
+          <!-- Tab: AI & Dictionary -->
+          <section class="modal-section" data-msection="ai">
+            <p class="section-desc">
+              AI tamamen <strong>isteğe bağlıdır</strong>. Kapalıyken ekranda hiçbir AI kalabalığı görünmez; kelime aramaları için <strong>API'siz açık sözlükler (TDK / Free Dictionary / Vikisözlük)</strong> çalışır. Yerel <strong>Ollama</strong> veya <strong>LM Studio</strong> ile sıfır API anahtarıyla tamamen offline da kullanabilirsin.
+            </p>
+            <div class="form-row two-col">
+              <div>
+                <label>AI Sağlayıcı</label>
+                <select id="inp-ai-provider">
+                  <option value="off">Kapalı (Sadece API'siz Açık Sözlük)</option>
+                  <option value="ollama">Ollama (Yerel, API'siz, %100 Offline)</option>
+                  <option value="openai">LM Studio / llama.cpp / OpenAI-Uyumlu</option>
+                  <option value="gemini">Google Gemini API</option>
+                </select>
+              </div>
+              <div>
+                <label>Çeviri / Açıklama Dili</label>
+                <select id="inp-ai-lang">
+                  <option value="Türkçe">Türkçe</option>
+                  <option value="English">English</option>
+                  <option value="Deutsch">Deutsch</option>
+                  <option value="Français">Français</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Ollama Config -->
+            <div id="ai-box-ollama" class="ai-provider-box hidden">
+              <div class="form-row two-col">
+                <div>
+                  <label>Ollama Adresi</label>
+                  <input id="inp-ollama-url" type="text" placeholder="http://127.0.0.1:11434" />
+                </div>
+                <div>
+                  <label>Yüklü Model <button id="btn-scan-ollama" type="button" class="ghost-btn small-btn">↻ Modelleri Tara</button></label>
+                  <select id="inp-ollama-model">
+                    <option value="qwen3:8b">qwen3:8b</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- OpenAI-Compatible / LM Studio Config -->
+            <div id="ai-box-openai" class="ai-provider-box hidden">
+              <div class="form-row two-col">
+                <div>
+                  <label>Endpoint Base URL (LM Studio / Groq / OpenRouter / OpenAI)</label>
+                  <input id="inp-openai-url" type="text" placeholder="http://127.0.0.1:1234/v1" />
+                </div>
+                <div>
+                  <label>Model Adı</label>
+                  <input id="inp-openai-model" type="text" placeholder="local-model / gpt-4o-mini / llama-3.3-70b" />
+                </div>
+              </div>
+              <div class="form-row">
+                <label>API Anahtarı (Yerel LM Studio / llama.cpp için boş bırakabilirsin)</label>
+                <input id="inp-openai-key" type="password" placeholder="Opsiyonel (yerel sunucuda gerekmez)" />
+              </div>
+            </div>
+
+            <!-- Gemini Config -->
+            <div id="ai-box-gemini" class="ai-provider-box hidden">
+              <div class="form-row two-col">
+                <div>
+                  <label>Gemini Modeli</label>
+                  <input id="inp-gemini-model" type="text" placeholder="gemini-2.5-flash" />
+                </div>
+                <div>
+                  <label>Gemini API Anahtarı</label>
+                  <input id="inp-gemini-key" type="password" placeholder="AIza..." />
+                </div>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <label class="checkbox-row">
+                <input id="inp-ai-pin-translations" type="checkbox" />
+                <span>
+                  <strong>Çevirileri kalıcı kenar notu olarak tut</strong><br />
+                  <small>Kapalıyken (varsayılan): çeviri baloncuğu 10 saniye görünür ve kendiliğinden kaybolur (üzerine gelince duraklar; ☆ veya 📌 basarsan kalıcı olur). Yorumlar her zaman kalıcı not olarak kalır.</small>
+                </span>
+              </label>
+            </div>
+
+            <div class="section-actions" style="margin-top:10px;">
+              <button id="btn-test-ai" type="button" class="secondary-btn">Bağlantıyı Test Et</button>
+              <span id="ai-test-status" style="font-size:12.5px;color:var(--text-muted);align-self:center;"></span>
+            </div>
+          </section>
+
+          <!-- Tab: General & Config -->
+          <section class="modal-section" data-msection="general">
+            <div class="form-row">
+              <label class="checkbox-row">
+                <input id="inp-autosave" type="checkbox" />
+                <span>
+                  <strong>Otomatik Gömülü Kayıt</strong><br />
+                  <small>Her çizim veya not değişikliğinden kısa süre sonra doğrudan PDF dosyasına otomatik gömer.</small>
+                </span>
+              </label>
+            </div>
+            <div class="form-row">
+              <label>Not Yazarı (PDF açıklama metadata'sı)</label>
+              <input id="inp-author" type="text" placeholder="Örn: Cem" />
+            </div>
+            <div class="config-box">
+              <div class="config-box-title">Taşınabilir Yapılandırma Dosyası (config.json)</div>
+              <code id="config-path-display" class="config-path">...</code>
+              <div class="config-box-actions">
+                <button id="btn-open-config" class="secondary-btn">config.json Dosyasını Aç</button>
+                <button id="btn-reload-config" class="ghost-btn">Dosyadan Yeniden Yükle</button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="modal-footer">
+          <button id="btn-cancel-settings" class="ghost-btn">Kapat</button>
+          <button id="btn-save-settings" class="primary-btn">Ayarları Kaydet</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Unsaved Changes Modal -->
+    <div id="unsaved-modal" class="modal-backdrop hidden">
+      <div class="modal-dialog small-dialog">
+        <div class="modal-header">
+          <h2>Kaydedilmemiş Çalışma Var</h2>
+        </div>
+        <div class="modal-body">
+          <p>Yaptığın çizimler ve kenar notları henüz PDF'e gömülmedi. Kapatmadan önce kaydedelim mi?</p>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-unsaved-cancel" class="ghost-btn">Vazgeç</button>
+          <button id="btn-unsaved-discard" class="danger-btn">Kaydetmeden Çık</button>
+          <button id="btn-unsaved-save" class="primary-btn">PDF'e Göm ve Çık</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script src="webAdapter.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

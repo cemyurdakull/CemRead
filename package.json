@@ -1,0 +1,142 @@
+{
+  "name": "cemread",
+  "productName": "CemRead",
+  "version": "1.0.0",
+  "description": "CemRead - ReadLikeCem: Tek tuşla çok renkli alt çizgi/boyama, sabitlenebilir kenar notları, özel kağıt rengi ve PDF'e doğrudan gömülü açıklama desteği sunan masaüstü & Docker PDF okuyucu.",
+  "main": "src/main/main.js",
+  "author": "CemRead",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "start": "electron .",
+    "web": "node src/server/webServer.mjs",
+    "test": "node test/test-pdf-engine.mjs",
+    "build:icon": "node scripts/generate-icon.mjs",
+    "dist:dir": "electron-builder --win dir",
+    "dist:portable": "electron-builder --win portable",
+    "dist:installer": "electron-builder --win nsis",
+    "dist:linux": "electron-builder --linux AppImage deb",
+    "dist": "electron-builder --win nsis portable"
+  },
+  "dependencies": {
+    "mupdf": "^1.28.6",
+    "pdfjs-dist": "5.4.149",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "electron": "^39.2.7",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.cemread.reader",
+    "productName": "CemRead",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "!assets/tessdata/**/*",
+      "config.default.json",
+      "package.json",
+      "!node_modules/pdfjs-dist/legacy/**/*",
+      "!node_modules/pdfjs-dist/types/**/*"
+    ],
+    "asarUnpack": [
+      "node_modules/mupdf/**/*",
+      "node_modules/pdfjs-dist/build/**/*",
+      "node_modules/tesseract.js/**/*",
+      "node_modules/tesseract.js-core/**/*",
+      "node_modules/bmp-js/**/*",
+      "node_modules/idb-keyval/**/*",
+      "node_modules/is-url/**/*",
+      "node_modules/node-fetch/**/*",
+      "node_modules/whatwg-url/**/*",
+      "node_modules/tr46/**/*",
+      "node_modules/webidl-conversions/**/*",
+      "node_modules/regenerator-runtime/**/*",
+      "node_modules/wasm-feature-detect/**/*",
+      "node_modules/zlibjs/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "config.default.json",
+        "to": "config.default.json"
+      },
+      {
+        "from": "assets/tessdata",
+        "to": "tessdata"
+      }
+    ],
+    "fileAssociations": [
+      {
+        "ext": "pdf",
+        "name": "PDF Document",
+        "description": "PDF Belgesi",
+        "role": "Editor"
+      },
+      {
+        "ext": "epub",
+        "name": "EPUB Book",
+        "description": "EPUB E-Kitap",
+        "role": "Editor"
+      }
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "CemRead"
+    },
+    "portable": {
+      "artifactName": "CemRead-Portable-${version}.exe"
+    },
+    "linux": {
+      "icon": "assets/icon.png",
+      "category": "Office",
+      "mimeTypes": [
+        "application/pdf",
+        "application/epub+zip"
+      ],
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "mac": {
+      "icon": "assets/icon.png",
+      "category": "public.app-category.productivity",
+      "target": [
+        "dmg"
+      ]
+    }
+  }
+}

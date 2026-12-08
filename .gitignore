@@ -1,0 +1,16 @@
+node_modules/
+dist/
+data/
+config.json
+.github/workflows/
+*.zip
+*.exe
+*.msi
+*.AppImage
+*.deb
+.env
+.env.*
+*.log
+*.tmp
+.DS_Store
+Thumbs.db

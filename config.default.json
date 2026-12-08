@@ -1,0 +1,125 @@
+{
+  "theme": "sepia",
+  "viewMode": "single",
+  "paperColorEnabled": false,
+  "paperColor": "#F5ECD7",
+  "autoInkColor": true,
+  "inkColor": "#231D15",
+  "pageBrightness": 98,
+  "pageContrast": 100,
+  "noteVisibility": "pinned",
+  "autoSave": false,
+  "uiFont": "Segoe UI",
+  "noteFont": "Georgia",
+  "noteFontSize": 13,
+  "readingFont": "Georgia",
+  "readingFontSize": 18,
+  "defaultZoom": 1.25,
+  "author": "Okuyucu",
+  "savedSignature": "",
+  "ai": {
+    "provider": "off",
+    "targetLanguage": "Türkçe",
+    "pinTranslations": false,
+    "ollamaUrl": "http://127.0.0.1:11434",
+    "ollamaModel": "qwen2.5:7b",
+    "openaiBaseUrl": "http://127.0.0.1:1234/v1",
+    "openaiModel": "local-model",
+    "geminiModel": "gemini-2.5-flash",
+    "apiKey": ""
+  },
+  "recentFiles": [],
+  "shortcuts": [
+    {
+      "key": "q",
+      "type": "highlight",
+      "color": "#FFE066",
+      "opacity": 0.42,
+      "label": "Sarı Vurgu"
+    },
+    {
+      "key": "w",
+      "type": "highlight",
+      "color": "#A5D6A7",
+      "opacity": 0.42,
+      "label": "Yeşil Vurgu"
+    },
+    {
+      "key": "e",
+      "type": "highlight",
+      "color": "#90CAF9",
+      "opacity": 0.42,
+      "label": "Mavi Vurgu"
+    },
+    {
+      "key": "r",
+      "type": "highlight",
+      "color": "#FFAB91",
+      "opacity": 0.42,
+      "label": "Mercan Vurgu"
+    },
+    {
+      "key": "a",
+      "type": "underline",
+      "color": "#E53935",
+      "opacity": 1.0,
+      "label": "Kırmızı Alt Çizgi"
+    },
+    {
+      "key": "s",
+      "type": "underline",
+      "color": "#1E88E5",
+      "opacity": 1.0,
+      "label": "Mavi Alt Çizgi"
+    },
+    {
+      "key": "d",
+      "type": "underline",
+      "color": "#2E7D32",
+      "opacity": 1.0,
+      "label": "Yeşil Alt Çizgi"
+    },
+    {
+      "key": "f",
+      "type": "underline",
+      "color": "#8E24AA",
+      "opacity": 1.0,
+      "label": "Mor Alt Çizgi"
+    },
+    {
+      "key": "x",
+      "type": "strikeout",
+      "color": "#D84315",
+      "opacity": 0.9,
+      "label": "Üstü Çizili"
+    },
+    {
+      "key": "n",
+      "type": "note",
+      "color": "#FFB300",
+      "opacity": 0.35,
+      "label": "Kenar Notu"
+    },
+    {
+      "key": "k",
+      "type": "vocab",
+      "color": "#0D9488",
+      "opacity": 1.0,
+      "label": "Kelime / Lügat"
+    },
+    {
+      "key": "space",
+      "type": "ai_translate",
+      "color": "#42A5F5",
+      "opacity": 1.0,
+      "label": "AI Çevir"
+    },
+    {
+      "key": "y",
+      "type": "ai_explain",
+      "color": "#AB47BC",
+      "opacity": 1.0,
+      "label": "AI Yorumla"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+node_modules
+dist
+data
+.git
+config.json
+*.log
+*.tmp
+build-installer.bat
