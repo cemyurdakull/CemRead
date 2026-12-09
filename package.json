@@ -80,6 +80,18 @@
         "name": "EPUB Book",
         "description": "EPUB E-Kitap",
         "role": "Editor"
+      },
+      {
+        "ext": "md",
+        "name": "Markdown Document",
+        "description": "Markdown Belgesi",
+        "role": "Editor"
+      },
+      {
+        "ext": "markdown",
+        "name": "Markdown Document",
+        "description": "Markdown Belgesi",
+        "role": "Editor"
       }
     ],
     "win": {
@@ -114,7 +126,8 @@
       "category": "Office",
       "mimeTypes": [
         "application/pdf",
-        "application/epub+zip"
+        "application/epub+zip",
+        "text/markdown"
       ],
       "target": [
         {

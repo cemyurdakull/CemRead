@@ -5,6 +5,7 @@ const { pathToFileURL } = require('node:url');
 
 let pdfEngine = null;
 let epubEngine = null;
+let markdownEngine = null;
 let aiService = null;
 let ocrService = null;
 let mainWindow = null;
@@ -13,7 +14,7 @@ let initialFilePath = null;
 
 // Keep raw bytes & format of currently open document so saves always embed cleanly
 let currentDocPath = null;
-let currentDocFormat = 'pdf'; // 'pdf' | 'epub'
+let currentDocFormat = 'pdf'; // 'pdf' | 'epub' | 'markdown'
 let currentSourceBytes = null;
 let currentEpubRenderedPdf = null;
 let currentEpubLayout = null;
@@ -32,6 +33,14 @@ async function getEpubEngine() {
     epubEngine = await import(engineUrl);
   }
   return epubEngine;
+}
+
+async function getMarkdownEngine() {
+  if (!markdownEngine) {
+    const engineUrl = pathToFileURL(path.join(__dirname, 'markdownEngine.mjs')).href;
+    markdownEngine = await import(engineUrl);
+  }
+  return markdownEngine;
 }
 
 async function getAiService() {
@@ -54,9 +63,14 @@ function getVocabularyPath() {
   return path.join(path.dirname(getActiveConfigPath()), 'vocabulary.json');
 }
 
+function isMarkdownPath(p) {
+  const lower = String(p || '').toLowerCase();
+  return lower.endsWith('.md') || lower.endsWith('.markdown');
+}
+
 function isSupportedDocPath(p) {
   const lower = String(p || '').toLowerCase();
-  return lower.endsWith('.pdf') || lower.endsWith('.epub');
+  return lower.endsWith('.pdf') || lower.endsWith('.epub') || isMarkdownPath(lower);
 }
 
 function getDefaultConfigPath() {
@@ -350,7 +364,9 @@ ipcMain.handle('ai:ollamaModels', async (_event, baseUrl) => {
 });
 
 ipcMain.handle('pdf:ocrPage', async (_event, pageIndex) => {
-  const pdfBytes = currentDocFormat === 'epub' ? currentEpubRenderedPdf : currentSourceBytes;
+  const pdfBytes = (currentDocFormat === 'epub' || currentDocFormat === 'markdown')
+    ? currentEpubRenderedPdf
+    : currentSourceBytes;
   if (!pdfBytes) return { words: [], lines: [] };
   const ocr = await getOcrService();
   return ocr.recognizePdfPageWords(pdfBytes, Number(pageIndex) || 0);
@@ -362,7 +378,9 @@ async function openPdfFile(filePath) {
     throw new Error(`Dosya bulunamadı: ${resolved}`);
   }
   const rawBytes = fs.readFileSync(resolved);
-  const isEpub = resolved.toLowerCase().endsWith('.epub');
+  const lower = resolved.toLowerCase();
+  const isEpub = lower.endsWith('.epub');
+  const isMd = isMarkdownPath(lower);
 
   if (isEpub) {
     const epub = await getEpubEngine();
@@ -378,6 +396,27 @@ async function openPdfFile(filePath) {
       filePath: resolved,
       fileName: path.basename(resolved),
       format: 'epub',
+      pageCount,
+      annotations,
+      outline,
+      displayBytes: new Uint8Array(displayBytes),
+    };
+  }
+
+  if (isMd) {
+    const md = await getMarkdownEngine();
+    const { pageCount, annotations, outline, layout, displayBytes, renderedPdfBytes } = md.loadMarkdownAndAnnotations(rawBytes, path.dirname(resolved));
+    currentDocPath = resolved;
+    currentDocFormat = 'markdown';
+    currentSourceBytes = rawBytes;
+    currentEpubRenderedPdf = renderedPdfBytes;
+    currentEpubLayout = layout;
+    addRecentFile(resolved);
+
+    return {
+      filePath: resolved,
+      fileName: path.basename(resolved),
+      format: 'markdown',
       pageCount,
       annotations,
       outline,
@@ -409,12 +448,13 @@ async function openPdfFile(filePath) {
 
 ipcMain.handle('dialog:openPdf', async () => {
   const res = await dialog.showOpenDialog(mainWindow, {
-    title: 'PDF veya EPUB Belgesi Aç',
+    title: 'PDF, EPUB veya Markdown Belgesi Aç',
     properties: ['openFile'],
     filters: [
-      { name: 'PDF & EPUB Belgeleri', extensions: ['pdf', 'epub'] },
+      { name: 'PDF, EPUB & Markdown Belgeleri', extensions: ['pdf', 'epub', 'md', 'markdown'] },
       { name: 'PDF Belgeleri', extensions: ['pdf'] },
       { name: 'EPUB E-Kitaplar', extensions: ['epub'] },
+      { name: 'Markdown Belgeleri', extensions: ['md', 'markdown'] },
     ],
   });
   if (res.canceled || !res.filePaths.length) return null;
@@ -431,18 +471,29 @@ ipcMain.handle('pdf:save', async (_event, { filePath, annotations, formValues, f
     throw new Error('Kaydedilecek açık belge yok.');
   }
   const engine = await getPdfEngine();
+  const targetLower = targetPath.toLowerCase();
   let outBuf;
-  if (currentDocFormat === 'epub' && targetPath.toLowerCase().endsWith('.epub')) {
+  if (currentDocFormat === 'epub' && targetLower.endsWith('.epub')) {
     const epub = await getEpubEngine();
     outBuf = epub.embedAnnotationsIntoEpub(currentSourceBytes, annotations, currentEpubLayout);
   } else if (currentDocFormat === 'epub') {
     const epub = await getEpubEngine();
     outBuf = epub.exportEpubAsAnnotatedPdf(currentEpubRenderedPdf, annotations, author);
+  } else if (currentDocFormat === 'markdown' && isMarkdownPath(targetLower)) {
+    const md = await getMarkdownEngine();
+    outBuf = md.embedAnnotationsIntoMarkdown(currentSourceBytes, annotations, currentEpubLayout);
+  } else if (currentDocFormat === 'markdown') {
+    const md = await getMarkdownEngine();
+    outBuf = md.exportMarkdownAsAnnotatedPdf(currentEpubRenderedPdf, annotations, author);
   } else {
     outBuf = engine.embedAnnotationsIntoPdf(currentSourceBytes, annotations, author, formValues, Boolean(flatten));
   }
   engine.writeFileAtomic(targetPath, outBuf);
-  if (currentDocFormat === 'pdf' || targetPath.toLowerCase().endsWith('.epub')) {
+  if (
+    currentDocFormat === 'pdf' ||
+    (currentDocFormat === 'epub' && targetLower.endsWith('.epub')) ||
+    (currentDocFormat === 'markdown' && isMarkdownPath(targetLower))
+  ) {
     currentSourceBytes = outBuf;
     currentDocPath = targetPath;
   }
@@ -459,42 +510,72 @@ ipcMain.handle('pdf:saveAs', async (_event, { annotations, formValues, flatten, 
   if (!currentSourceBytes) {
     throw new Error('Kaydedilecek açık belge yok.');
   }
-  const filters = currentDocFormat === 'epub'
-    ? [
-        { name: 'EPUB E-Kitap (Gömülü Notlu)', extensions: ['epub'] },
-        { name: 'PDF Belgesi (Standart Gömülü PDF Dışa Aktar)', extensions: ['pdf'] },
-      ]
-    : [{ name: 'PDF Belgeleri', extensions: ['pdf'] }];
+  const filters = flatten
+    ? [{ name: 'PDF Belgeleri (Düzleştirilmiş)', extensions: ['pdf'] }]
+    : currentDocFormat === 'epub'
+      ? [
+          { name: 'EPUB E-Kitap (Gömülü Notlu)', extensions: ['epub'] },
+          { name: 'PDF Belgesi (Standart Gömülü PDF Dışa Aktar)', extensions: ['pdf'] },
+        ]
+      : currentDocFormat === 'markdown'
+        ? [
+            { name: 'Markdown Belgesi (Gömülü Notlu)', extensions: ['md', 'markdown'] },
+            { name: 'PDF Belgesi (Standart Gömülü PDF Dışa Aktar)', extensions: ['pdf'] },
+          ]
+        : [{ name: 'PDF Belgeleri', extensions: ['pdf'] }];
+
+  const fallbackDefault = currentDocFormat === 'epub'
+    ? 'kitap.epub'
+    : currentDocFormat === 'markdown'
+      ? 'notlar.md'
+      : 'belge.pdf';
 
   const res = await dialog.showSaveDialog(mainWindow, {
     title: flatten
       ? 'Düzleştirilmiş (Kilitli) PDF Olarak Kaydet'
       : currentDocFormat === 'epub'
         ? 'Farklı Kaydet (EPUB veya Gömülü PDF)'
-        : 'PDF Belgesini Farklı Kaydet',
-    defaultPath: suggestedPath || currentDocPath || (currentDocFormat === 'epub' ? 'kitap.epub' : 'belge.pdf'),
+        : currentDocFormat === 'markdown'
+          ? 'Farklı Kaydet (Markdown veya Gömülü PDF)'
+          : 'PDF Belgesini Farklı Kaydet',
+    defaultPath: suggestedPath || currentDocPath || fallbackDefault,
     filters,
   });
   if (res.canceled || !res.filePath) return { canceled: true };
 
   let targetPath = res.filePath;
   const lower = targetPath.toLowerCase();
-  if (!lower.endsWith('.pdf') && !lower.endsWith('.epub')) {
-    targetPath += currentDocFormat === 'epub' ? '.epub' : '.pdf';
+  if (!lower.endsWith('.pdf') && !lower.endsWith('.epub') && !isMarkdownPath(lower)) {
+    targetPath += flatten
+      ? '.pdf'
+      : currentDocFormat === 'epub'
+        ? '.epub'
+        : currentDocFormat === 'markdown'
+          ? '.md'
+          : '.pdf';
   }
+  const targetLower = targetPath.toLowerCase();
 
   const engine = await getPdfEngine();
   let outBuf;
-  if (targetPath.toLowerCase().endsWith('.epub') && currentDocFormat === 'epub') {
+  let exportedOnly = Boolean(flatten);
+
+  if (!flatten && targetLower.endsWith('.epub') && currentDocFormat === 'epub') {
     const epub = await getEpubEngine();
     outBuf = epub.embedAnnotationsIntoEpub(currentSourceBytes, annotations, currentEpubLayout);
     engine.writeFileAtomic(targetPath, outBuf);
     currentSourceBytes = outBuf;
     currentDocPath = targetPath;
-  } else if (currentDocFormat === 'epub') {
-    const epub = await getEpubEngine();
-    outBuf = epub.exportEpubAsAnnotatedPdf(currentEpubRenderedPdf, annotations, author);
+  } else if (!flatten && isMarkdownPath(targetLower) && currentDocFormat === 'markdown') {
+    const md = await getMarkdownEngine();
+    outBuf = md.embedAnnotationsIntoMarkdown(currentSourceBytes, annotations, currentEpubLayout);
     engine.writeFileAtomic(targetPath, outBuf);
+    currentSourceBytes = outBuf;
+    currentDocPath = targetPath;
+  } else if (currentDocFormat === 'epub' || currentDocFormat === 'markdown') {
+    outBuf = engine.embedAnnotationsIntoPdf(currentEpubRenderedPdf, annotations, author, formValues, Boolean(flatten));
+    engine.writeFileAtomic(targetPath, outBuf);
+    exportedOnly = true;
   } else {
     outBuf = engine.embedAnnotationsIntoPdf(currentSourceBytes, annotations, author, formValues, Boolean(flatten));
     engine.writeFileAtomic(targetPath, outBuf);
@@ -509,9 +590,10 @@ ipcMain.handle('pdf:saveAs', async (_event, { annotations, formValues, flatten, 
   return {
     ok: true,
     canceled: false,
+    exportedOnly,
     filePath: targetPath,
     fileName: path.basename(targetPath),
-    format: targetPath.toLowerCase().endsWith('.epub') ? 'epub' : 'pdf',
+    format: targetLower.endsWith('.epub') ? 'epub' : isMarkdownPath(targetLower) ? 'markdown' : 'pdf',
     savedAt: new Date().toISOString(),
   };
 });

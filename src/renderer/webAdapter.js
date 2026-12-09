@@ -63,14 +63,14 @@
       backdrop.innerHTML = `
         <div class="modal-dialog small-dialog" style="width:520px;">
           <div class="modal-header">
-            <h2>CemRead — PDF Belgesi Aç (Web / Docker)</h2>
+            <h2>CemRead — Belge Aç (Web / Docker)</h2>
             <button class="icon-btn" data-close>✕</button>
           </div>
           <div class="modal-body" style="display:flex;flex-direction:column;gap:14px;">
             <div>
-              <div style="font-size:13px;font-weight:600;margin-bottom:8px;">Bilgisayarından PDF veya EPUB Yükle</div>
+              <div style="font-size:13px;font-weight:600;margin-bottom:8px;">Bilgisayarından PDF, EPUB veya Markdown Yükle</div>
               <div style="display:flex;gap:8px;align-items:center;">
-                <input type="file" accept=".pdf,.epub,application/pdf,application/epub+zip" data-file-input style="flex:1;" />
+                <input type="file" accept=".pdf,.epub,.md,.markdown,application/pdf,application/epub+zip,text/markdown,text/plain" data-file-input style="flex:1;" />
               </div>
               <label style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;color:var(--text-muted);cursor:pointer;">
                 <input type="checkbox" data-save-disk checked />
@@ -173,7 +173,7 @@
         body: JSON.stringify({ filePath, annotations, formValues, flatten, author, forceDownload: false }),
       });
       const ct = res.headers.get('content-type') || '';
-      if (ct.includes('application/pdf')) {
+      if (res.ok && !ct.includes('application/json')) {
         const blob = await res.blob();
         const name = String(filePath || 'belge.pdf').split('/').pop();
         triggerDownload(blob, name);

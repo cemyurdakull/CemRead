@@ -7,15 +7,15 @@
 <a id="english"></a>
 ## English
 
-An open-source, cross-platform (**Windows, Linux, Docker / Web**) PDF & EPUB reader built for deep reading and research — featuring single-key multi-color highlighting & underlining, pinnable margin notes placed cleanly outside the text, custom PDF paper tinting with automatic WCAG ink contrast protection, offline OCR, Fill & Sign, vocabulary glossary, and **100% embedded standard PDF annotations** (zero sidecar files).
+An open-source, cross-platform (**Windows, Linux, Docker / Web**) PDF, EPUB & Markdown (`.md`) reader built for deep reading and research — featuring single-key multi-color highlighting & underlining, pinnable margin notes placed cleanly outside the text, custom PDF paper tinting with automatic WCAG ink contrast protection, offline OCR, Fill & Sign, vocabulary glossary, and **100% embedded annotations** (zero sidecar files).
 
 ### Key Features
 
 - **Single-Key Highlight & Underline:** Select text and press a single customizable key (`Q/W/E/R`, `A/S/D/F`, `X`) to highlight, underline, or strike through instantly.
 - **Smart Pinnable Margin Notes:** Bubble notes dock cleanly into the page's outer margin with thin leader lines—never covering your text. Pin important notes (`📌`), collapse others, drag freely, or toggle visibility (`Pinned / All / Hidden`) with `H`.
-- **PDF + EPUB with 100% Embedded Storage:**
+- **PDF + EPUB + Markdown (`.md`) with 100% Embedded Storage:**
   - Saves standard ISO PDF annotations (`/Highlight`, `/Underline`, `/StrikeOut`, `/Text` + `/AP`) directly inside the `.pdf` so they open in any PDF viewer.
-  - Embeds EPUB annotations inside `META-INF/cemread-annotations.json`, with one-click export to annotated PDF (`Ctrl+Shift+S`).
+  - Embeds EPUB annotations inside `META-INF/cemread-annotations.json` and Markdown annotations inside a hidden trailing HTML comment (`<!-- cemread-annotations ... -->` — invisible in GitHub, Obsidian, and VS Code), with one-click export to annotated PDF (`Ctrl+Shift+S`).
 - **Automatic Offline OCR for Scanned PDFs + Region Drawing:** Automatically runs local offline OCR (Turkish + English) on image-only PDF pages for word-by-word selection, highlighting, search (`Ctrl+F`), and lookup; supports free-form region annotations (`Alt + Drag`).
 - **Single-Page & 2-Page Book Spread View:** Switch between single-page and side-by-side 2-page spread with margin notes automatically docking to the left/right outer margins.
 - **Fill & Sign + AcroForm Support:** Add text (`T`), checkmarks (`✓`), crosses (`✗`), and transparent drawn/PNG signatures (`✒`) to flat PDFs, fill interactive AcroForm fields, and optionally **Flatten & Save** permanently.
@@ -49,7 +49,7 @@ Licensed under [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE) (com
 <a id="türkçe"></a>
 ## Türkçe
 
-Göz yormayan, tek harfle çok renkli alt çizgi/boyama yapan, sabitlenebilir ve boş kenarlara yerleştirilebilen baloncuk notlarına, özel PDF kağıt rengine ve otomatik WCAG yazı kontrastına sahip, **tüm çalışmayı doğrudan PDF'in içine gömen** açık kaynaklı, çapraz platform (Windows, Linux, Docker) PDF & EPUB okuyucu.
+Göz yormayan, tek harfle çok renkli alt çizgi/boyama yapan, sabitlenebilir ve boş kenarlara yerleştirilebilen baloncuk notlarına, özel PDF kağıt rengine ve otomatik WCAG yazı kontrastına sahip, **tüm çalışmayı doğrudan dosyanın içine gömen** açık kaynaklı, çapraz platform (Windows, Linux, Docker) PDF, EPUB & Markdown (`.md`) okuyucu.
 
 ### Öne Çıkan Özellikler
 
@@ -59,9 +59,9 @@ Göz yormayan, tek harfle çok renkli alt çizgi/boyama yapan, sabitlenebilir ve
   - **📌 Sabitle** butonuyla istediğin notları hep açık bırakabilir, diğerlerini kenarda ufak bir simgeye küçültebilirsin.
   - Üst çubuktan tek tıkla (veya `H` tuşuyla) **Sabit / Tümü / Gizle** arasında geçiş yapabilirsin.
   - Baloncuklar üst üste binmeden otomatik hizalanır; başlığından tutup istediğin boş alana sürükleyebilirsin.
-- **PDF + EPUB Desteği (Tamamen Gömülü Kayıt):**
-  - Hem **PDF** hem de **EPUB** kitaplarını aynı hız ve konforla açar, Türkçe karakterlerle pürüzsüz sayfalayarak gösterir.
-  - Ayrı yan dosya oluşturmaz. PDF'lerde standart ISO PDF açıklamaları (`/Highlight`, `/Underline`, `/StrikeOut`, `/Text` + `/AP`), EPUB'larda ise doğrudan `.epub` arşivinin içine (`META-INF/cemread-annotations.json`) gömerek kaydeder; `Ctrl+Shift+S` ile notlu EPUB'u standart gömülü PDF olarak da dışa aktarabilirsin.
+- **PDF + EPUB + Markdown (`.md`) Desteği (Tamamen Gömülü Kayıt):**
+  - **PDF**, **EPUB** ve **Markdown (`.md` / `.markdown`)** belgelerini aynı hız ve konforla açar; Markdown başlıklarından otomatik İçindekiler ağacı üretir, tabloları, kod bloklarını, alıntıları ve yerel görselleri kitap tipografisiyle sayfalar.
+  - Ayrı yan dosya oluşturmaz. PDF'lerde standart ISO PDF açıklamaları (`/Highlight`, `/Underline`, `/StrikeOut`, `/Text` + `/AP`), EPUB'larda `.epub` arşivinin içine (`META-INF/cemread-annotations.json`), Markdown'da ise GitHub/Obsidian/VS Code'da görünmeyen gizli yorum bloğuna (`<!-- cemread-annotations ... -->`) gömerek kaydeder; `Ctrl+Shift+S` ile notlu EPUB veya Markdown'ı standart gömülü PDF olarak da dışa aktarabilirsin.
 - **Taranmış / Resim PDF'lerde Otomatik Kelime Kelime OCR + Bölge Çizimi:**
   - Metin katmanı olmayan taranmış (resim) PDF sayfalarında **%100 çevrimdışı (offline) Türkçe + İngilizce OCR** otomatik devreye girer (~0.8 sn) ve **kelime kelime seçme, boyama, alt çizme, kopyalama, arama (`Ctrl+F`), Okuma Modu ve Lügat/Çeviri** imkânı sunar.
   - Ayrıca üst çubuktaki **Bölge** modu veya **`Alt + Sürükle`** ile şekil/tablo/resim üzerine serbest dikdörtgen çizim de yapabilirsin.

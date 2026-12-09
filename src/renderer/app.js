@@ -21,7 +21,7 @@ const state = {
   pdfDoc: null,
   filePath: null,
   fileName: null,
-  docFormat: 'pdf',         // 'pdf' | 'epub'
+  docFormat: 'pdf',         // 'pdf' | 'epub' | 'markdown'
   docOutline: null,
   pageCount: 0,
   currentPage: 1,
@@ -792,7 +792,14 @@ async function mountOpenedPdf(payload) {
   state.ocrInFlight.clear();
   state.filePath = payload.filePath;
   state.fileName = payload.fileName;
-  state.docFormat = payload.format || (payload.fileName?.toLowerCase().endsWith('.epub') ? 'epub' : 'pdf');
+  const lowerName = (payload.fileName || '').toLowerCase();
+  state.docFormat = payload.format || (
+    lowerName.endsWith('.epub')
+      ? 'epub'
+      : (lowerName.endsWith('.md') || lowerName.endsWith('.markdown'))
+        ? 'markdown'
+        : 'pdf'
+  );
   state.docOutline = payload.outline || null;
   state.annotations = payload.annotations || [];
   state.formFields = payload.formFields || [];
@@ -840,7 +847,7 @@ async function mountOpenedPdf(payload) {
   await refreshGlobalVocab();
   state.config = await window.kenarAPI.getConfig();
   renderRecentFiles();
-  const fmtBadge = state.docFormat === 'epub' ? 'EPUB' : 'PDF';
+  const fmtBadge = state.docFormat === 'epub' ? 'EPUB' : state.docFormat === 'markdown' ? 'MD' : 'PDF';
   const formMsg = state.formFields.length ? ` · ${state.formFields.length} form alanı` : '';
   showToast(`${state.fileName} (${fmtBadge}) açıldı · ${state.annotations.length} kayıt${formMsg}`);
 }
@@ -3112,7 +3119,12 @@ async function saveCurrentPdf(silent = false, flatten = false) {
     state.dirty = false;
     updateWindowTitle();
     if (!silent) {
-      showToast(state.docFormat === 'epub' ? 'EPUB içine gömülerek kaydedildi ✓' : 'PDF içine gömülerek kaydedildi ✓');
+      const targetLabel = state.docFormat === 'epub'
+        ? 'EPUB'
+        : state.docFormat === 'markdown'
+          ? 'Markdown (.md)'
+          : 'PDF';
+      showToast(`${targetLabel} içine gömülerek kaydedildi ✓`);
     }
     return true;
   } catch (err) {
@@ -3131,17 +3143,23 @@ async function savePdfAs(flatten = false) {
       flatten,
       author: state.config?.author || 'Okuyucu',
       suggestedPath: flatten && state.filePath
-        ? state.filePath.replace(/\.pdf$/i, '-doldurulmus.pdf')
+        ? state.filePath.replace(/\.(?:pdf|epub|md|markdown)$/i, '-doldurulmus.pdf')
         : state.filePath,
     });
     if (res && !res.canceled) {
-      if (!flatten) {
+      if (!flatten && !res.exportedOnly) {
         state.filePath = res.filePath;
         state.fileName = res.fileName;
         state.dirty = false;
         updateWindowTitle();
       }
-      showToast(flatten ? `Düzleştirilmiş (kilitli) PDF kaydedildi: ${res.fileName} ✓` : `Farklı kaydedildi (gömülü): ${res.fileName} ✓`);
+      showToast(
+        flatten
+          ? `Düzleştirilmiş (kilitli) PDF kaydedildi: ${res.fileName} ✓`
+          : res.exportedOnly
+            ? `Gömülü PDF olarak dışa aktarıldı: ${res.fileName} ✓`
+            : `Farklı kaydedildi (gömülü): ${res.fileName} ✓`,
+      );
     }
   } catch (err) {
     showToast(`Farklı kaydetme hatası: ${err.message}`, 4000);
@@ -3918,10 +3936,10 @@ function bindEvents() {
     if (!file) return;
     const fp = window.kenarAPI.getPathForFile(file);
     const lower = (fp || '').toLowerCase();
-    if (lower.endsWith('.pdf') || lower.endsWith('.epub')) {
+    if (lower.endsWith('.pdf') || lower.endsWith('.epub') || lower.endsWith('.md') || lower.endsWith('.markdown')) {
       loadPdfFromPath(fp);
     } else {
-      showToast('Lütfen geçerli bir .pdf veya .epub dosyası bırakın.');
+      showToast('Lütfen geçerli bir .pdf, .epub veya .md dosyası bırakın.');
     }
   });
 

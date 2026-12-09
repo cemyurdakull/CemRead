@@ -22,6 +22,12 @@ import {
   recognizePdfPageWords,
   terminateOcrWorker,
 } from '../src/main/ocrService.mjs';
+import {
+  loadMarkdownAndAnnotations,
+  embedAnnotationsIntoMarkdown,
+  exportMarkdownAsAnnotatedPdf,
+  extractMarkdownAndMeta,
+} from '../src/main/markdownEngine.mjs';
 
 function buildMinimalEpub() {
   function crc32(b) {
@@ -357,7 +363,90 @@ async function runTests() {
   );
   await terminateOcrWorker();
 
-  console.log('\n✅ TÜM TESTLER BAŞARIYLA GEÇTİ! PDF, EPUB, OCR, Fill & Sign, Flatten, Lügat ve Türkçe karakterler %100 sağlam.');
+  console.log('11) Markdown (.md) sayfalama, İçindekiler ağacı, gömülü yorum kaydı ve PDF dışa aktarma doğrulanıyor...');
+  const sampleMd = [
+    '---',
+    'title: CemRead Markdown Kitapçığı',
+    'author: Cem',
+    'date: 2026-12-09',
+    '---',
+    '',
+    '# Bölüm 1: Türkçe Tipografi ve GFM',
+    '',
+    'Şanlıurfa, İstanbul, İzmir, Çanakkale ve Ağrı — **kalın**, *italik*, ~~üstü çizili~~, ==işaretli== ve `Map<string, Array<number>> & a < b` satır içi kod testi.',
+    '',
+    '> [!TIP] İpucu kutusu ve `snake_case_degisken` koruması.',
+    '',
+    '- [x] Gömülü `.md` yorum kaydı',
+    '- [ ] PDF olarak dışa aktarma',
+    '  - Alt madde kontrolü',
+    '',
+    '| Özellik | Durum |',
+    '| :--- | :---: |',
+    '| Türkçe Karakter | Tam |',
+    '| Gömülü Not | Evet |',
+    '',
+    '```js',
+    'function kontrol(x) {',
+    '  return x > 0 && x < 100;',
+    '}',
+    '```',
+    '',
+    '![CemRead İkon](assets/icon.png)',
+    '',
+    '## 1.1 Alt Başlık: İçindekiler Ağacı',
+    '',
+    'Alt bölüm paragrafı.',
+  ].join('\n');
+
+  const mdLoaded1 = loadMarkdownAndAnnotations(Buffer.from(sampleMd, 'utf8'), path.resolve('.'));
+  assert.ok(mdLoaded1.pageCount >= 1, 'Markdown en az 1 sayfa olarak sayfalanmalı');
+  assert.equal(mdLoaded1.annotations.length, 0);
+  assert.ok(mdLoaded1.outline.length >= 2, 'Frontmatter ve H1 başlıkları İçindekiler ağacında yer almalı');
+  const h1Node = mdLoaded1.outline.find((n) => n.title.includes('Bölüm 1'));
+  assert.ok(h1Node && h1Node.items.length === 1, 'H2 başlığı H1 altında hiyerarşik olarak yuvalanmalı');
+
+  const mdAnnots = [
+    {
+      id: 'md-hl-1',
+      pageIndex: 0,
+      type: 'highlight',
+      color: '#FFE066',
+      opacity: 0.42,
+      rects: [{ x: 0.12, y: 0.18, w: 0.68, h: 0.028 }],
+      anchor: { x: 0.80, y: 0.194 },
+      noteText: 'Markdown kenar notu (yorum sonu kaçış testi: a --> b) — ğüşiöçİĞÜŞÖÇ',
+      hasNote: true,
+      pinned: true,
+      side: 'right',
+      customPos: null,
+      selectedText: 'Şanlıurfa, İstanbul, İzmir',
+      author: 'Cem',
+    },
+  ];
+
+  const savedMdBuf = embedAnnotationsIntoMarkdown(Buffer.from(sampleMd, 'utf8'), mdAnnots, mdLoaded1.layout);
+  const savedMdStr = savedMdBuf.toString('utf8');
+  assert.ok(savedMdStr.includes('<!-- cemread-annotations'), 'Notlar .md sonuna gizli HTML yorumu olarak gömülmeli');
+  assert.equal(extractMarkdownAndMeta(savedMdBuf).markdownBody.trim(), sampleMd.trim(), 'Orijinal Markdown gövdesi birebir korunmalı');
+
+  const mdLoaded2 = loadMarkdownAndAnnotations(savedMdBuf, path.resolve('.'));
+  assert.equal(mdLoaded2.annotations.length, 1);
+  assert.equal(mdLoaded2.annotations[0].noteText, 'Markdown kenar notu (yorum sonu kaçış testi: a --> b) — ğüşiöçİĞÜŞÖÇ');
+
+  const clearedMdBuf = embedAnnotationsIntoMarkdown(savedMdBuf, [], mdLoaded2.layout);
+  assert.ok(!clearedMdBuf.toString('utf8').includes('cemread-annotations'), 'Tüm notlar silindiğinde yorum bloğu temizlenmeli');
+
+  const mdExportedPdf = exportMarkdownAsAnnotatedPdf(mdLoaded2.renderedPdfBytes, mdLoaded2.annotations, 'Cem');
+  const mdPdfCheck = loadPdfAndAnnotations(mdExportedPdf);
+  assert.equal(mdPdfCheck.annotations.length, 1);
+  assert.equal(mdPdfCheck.annotations[0].id, 'md-hl-1');
+
+  // Real-world README.md stress test
+  const readmeLoaded = loadMarkdownAndAnnotations(fs.readFileSync(path.resolve('README.md')), path.resolve('.'));
+  assert.ok(readmeLoaded.pageCount >= 1 && readmeLoaded.outline.length >= 1, 'Gerçek README.md hatasız sayfalanmalı');
+
+  console.log('\n✅ TÜM TESTLER BAŞARIYLA GEÇTİ! PDF, EPUB, Markdown (.md), OCR, Fill & Sign, Flatten, Lügat ve Türkçe karakterler %100 sağlam.');
 }
 
 runTests().catch((err) => {

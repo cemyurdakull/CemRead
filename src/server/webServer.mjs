@@ -14,6 +14,11 @@ import {
   exportEpubAsAnnotatedPdf,
 } from '../main/epubEngine.mjs';
 import {
+  loadMarkdownAndAnnotations,
+  embedAnnotationsIntoMarkdown,
+  exportMarkdownAsAnnotatedPdf,
+} from '../main/markdownEngine.mjs';
+import {
   loadVocabulary,
   upsertVocabularyEntry,
   deleteVocabularyEntry,
@@ -131,7 +136,7 @@ function listPdfsInDataDir() {
       const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
         walk(full, rel);
-      } else if (entry.name.toLowerCase().endsWith('.pdf') || entry.name.toLowerCase().endsWith('.epub')) {
+      } else if (/\.(?:pdf|epub|md|markdown)$/i.test(entry.name)) {
         const stat = fs.statSync(full);
         results.push({ path: rel, name: entry.name, size: stat.size, mtime: stat.mtime.toISOString() });
       }
@@ -226,7 +231,9 @@ const server = http.createServer(async (req, res) => {
       const { filePath, pageIndex } = JSON.parse((await readBodyBuffer(req)).toString('utf8'));
       const session = sessions.get(filePath);
       if (!session) return sendJson(res, 404, { error: 'Oturum bulunamadı.' });
-      const pdfBytes = session.format === 'epub' ? session.renderedPdfBytes : session.bytes;
+      const pdfBytes = (session.format === 'epub' || session.format === 'markdown')
+        ? session.renderedPdfBytes
+        : session.bytes;
       const result = await recognizePdfPageWords(pdfBytes, Number(pageIndex) || 0);
       return sendJson(res, 200, result);
     }
@@ -236,7 +243,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { files: listPdfsInDataDir(), dataDir: DATA_DIR });
     }
 
-    // Open PDF or EPUB from mounted data directory
+    // Open PDF, EPUB, or Markdown from mounted data directory
     if (pathname === '/api/pdf/open' && req.method === 'POST') {
       const body = JSON.parse((await readBodyBuffer(req)).toString('utf8'));
       const fullPath = safeResolveInDataDir(body.filePath);
@@ -244,16 +251,21 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 404, { error: 'Dosya bulunamadı.' });
       }
       const rawBytes = fs.readFileSync(fullPath);
-      const isEpub = fullPath.toLowerCase().endsWith('.epub');
+      const lowerPath = fullPath.toLowerCase();
+      const isEpub = lowerPath.endsWith('.epub');
+      const isMd = lowerPath.endsWith('.md') || lowerPath.endsWith('.markdown');
       const sessionKey = `disk:${body.filePath}`;
 
-      if (isEpub) {
-        const { pageCount, annotations, outline, layout, displayBytes, renderedPdfBytes } = loadEpubAndAnnotations(rawBytes);
+      if (isEpub || isMd) {
+        const fmt = isEpub ? 'epub' : 'markdown';
+        const { pageCount, annotations, outline, layout, displayBytes, renderedPdfBytes } = isEpub
+          ? loadEpubAndAnnotations(rawBytes)
+          : loadMarkdownAndAnnotations(rawBytes, path.dirname(fullPath));
         sessions.set(sessionKey, {
           diskPath: fullPath,
           filePath: body.filePath,
           fileName: path.basename(fullPath),
-          format: 'epub',
+          format: fmt,
           bytes: rawBytes,
           renderedPdfBytes,
           layout,
@@ -261,7 +273,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, {
           filePath: sessionKey,
           fileName: path.basename(fullPath),
-          format: 'epub',
+          format: fmt,
           pageCount,
           annotations,
           outline,
@@ -291,12 +303,14 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // Upload PDF or EPUB from browser (local machine -> Docker)
+    // Upload PDF, EPUB, or Markdown from browser (local machine -> Docker)
     if (pathname === '/api/pdf/upload' && req.method === 'POST') {
       const fileName = decodeURIComponent(req.headers['x-file-name'] || 'belge.pdf');
       const saveToData = req.headers['x-save-to-data'] === '1';
       const rawBytes = await readBodyBuffer(req);
-      const isEpub = fileName.toLowerCase().endsWith('.epub');
+      const lowerName = fileName.toLowerCase();
+      const isEpub = lowerName.endsWith('.epub');
+      const isMd = lowerName.endsWith('.md') || lowerName.endsWith('.markdown');
 
       let diskPath = null;
       let sessionKey = `mem:${crypto.randomUUID()}/${fileName}`;
@@ -307,13 +321,16 @@ const server = http.createServer(async (req, res) => {
         sessionKey = `disk:${safeName}`;
       }
 
-      if (isEpub) {
-        const { pageCount, annotations, outline, layout, displayBytes, renderedPdfBytes } = loadEpubAndAnnotations(rawBytes);
+      if (isEpub || isMd) {
+        const fmt = isEpub ? 'epub' : 'markdown';
+        const { pageCount, annotations, outline, layout, displayBytes, renderedPdfBytes } = isEpub
+          ? loadEpubAndAnnotations(rawBytes)
+          : loadMarkdownAndAnnotations(rawBytes, diskPath ? path.dirname(diskPath) : null);
         sessions.set(sessionKey, {
           diskPath,
           filePath: sessionKey,
           fileName: path.basename(fileName),
-          format: 'epub',
+          format: fmt,
           bytes: rawBytes,
           renderedPdfBytes,
           layout,
@@ -321,7 +338,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, {
           filePath: sessionKey,
           fileName: path.basename(fileName),
-          format: 'epub',
+          format: fmt,
           pageCount,
           annotations,
           outline,
@@ -352,7 +369,7 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // Save embedded PDF or EPUB
+    // Save embedded PDF, EPUB, or Markdown
     if (pathname === '/api/pdf/save' && req.method === 'POST') {
       const body = JSON.parse((await readBodyBuffer(req)).toString('utf8'));
       const session = sessions.get(body.filePath);
@@ -360,17 +377,23 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 404, { error: 'Açık belge oturumu bulunamadı.' });
       }
       const isEpub = session.format === 'epub';
+      const isMd = session.format === 'markdown';
+      const exportPdf = Boolean(body.exportAsPdf || body.flatten);
       const outBuf = isEpub
-        ? (body.exportAsPdf
-            ? exportEpubAsAnnotatedPdf(session.renderedPdfBytes, body.annotations, body.author || 'Okuyucu')
+        ? (exportPdf
+            ? embedAnnotationsIntoPdf(session.renderedPdfBytes, body.annotations, body.author || 'Okuyucu', body.formValues, Boolean(body.flatten))
             : embedAnnotationsIntoEpub(session.bytes, body.annotations, session.layout))
-        : embedAnnotationsIntoPdf(session.bytes, body.annotations, body.author || 'Okuyucu', body.formValues, Boolean(body.flatten));
+        : isMd
+          ? (exportPdf
+              ? embedAnnotationsIntoPdf(session.renderedPdfBytes, body.annotations, body.author || 'Okuyucu', body.formValues, Boolean(body.flatten))
+              : embedAnnotationsIntoMarkdown(session.bytes, body.annotations, session.layout))
+          : embedAnnotationsIntoPdf(session.bytes, body.annotations, body.author || 'Okuyucu', body.formValues, Boolean(body.flatten));
 
-      if (!body.exportAsPdf) {
+      if (!exportPdf) {
         session.bytes = outBuf;
       }
 
-      if (session.diskPath && !body.forceDownload && !body.exportAsPdf) {
+      if (session.diskPath && !body.forceDownload && !exportPdf) {
         writeFileAtomic(session.diskPath, outBuf);
         return sendJson(res, 200, {
           ok: true,
@@ -382,12 +405,15 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      const downloadName = body.exportAsPdf
-        ? session.fileName.replace(/\.epub$/i, '.pdf')
+      const downloadName = exportPdf
+        ? session.fileName.replace(/\.(?:epub|md|markdown)$/i, '.pdf')
         : session.fileName;
-      const mime = downloadName.toLowerCase().endsWith('.epub')
+      const lowerDl = downloadName.toLowerCase();
+      const mime = lowerDl.endsWith('.epub')
         ? 'application/epub+zip'
-        : 'application/pdf';
+        : (lowerDl.endsWith('.md') || lowerDl.endsWith('.markdown'))
+          ? 'text/markdown; charset=utf-8'
+          : 'application/pdf';
 
       res.writeHead(200, {
         'Content-Type': mime,
