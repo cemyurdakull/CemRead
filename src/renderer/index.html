@@ -104,9 +104,10 @@
           <option value="light">☀️ Aydınlık</option>
         </select>
 
-        <button id="btn-paper-color" class="tool-btn paper-color-btn" title="PDF Kağıt Rengi & Otomatik Yazı Kontrastı">
+        <button id="btn-paper-color" class="tool-btn paper-color-btn" title="Kağıt Rengi &amp; Oturum Fontu">
           <span id="toolbar-paper-swatch" class="paper-swatch-dot"></span>
-          <span>Kağıt</span>
+          <span class="paper-btn-text">Kağıt</span>
+          <span id="toolbar-font-badge" class="toolbar-font-badge hidden" title="Oturum fontu aktif">Aa</span>
         </button>
 
         <button id="btn-reading-mode" class="icon-btn" title="Metin Akışı / Font Okuma Modu" disabled>
@@ -347,6 +348,32 @@
       <div id="pop-contrast-badge" class="contrast-badge">Kontrast: —</div>
       <div class="paper-pop-foot">
         <button id="pop-paper-reset" class="ghost-btn small-btn">Tema Rengine Dön</button>
+      </div>
+
+      <div class="paper-pop-divider"></div>
+      <div class="paper-pop-head">
+        <strong>Oturum Yazı Tipi (Font)</strong>
+        <button id="pop-font-reset" type="button" class="ghost-btn tiny-btn hidden" title="Belgenin orijinal yazı tipine dön">Sıfırla</button>
+      </div>
+      <div class="session-font-row">
+        <select id="pop-session-font" class="session-font-select" aria-label="Bu oturum için yazı tipi">
+          <option value="">Orijinal Belge Fontu</option>
+          <option value="Georgia, serif">Georgia (Kitap Serif)</option>
+          <option value="'Palatino Linotype', 'Book Antiqua', serif">Palatino (Klasik Kitap)</option>
+          <option value="'Segoe UI', system-ui, sans-serif">Segoe UI (Modern Sans)</option>
+          <option value="Verdana, Geneva, sans-serif">Verdana (Geniş &amp; Rahat)</option>
+          <option value="Calibri, 'Trebuchet MS', sans-serif">Calibri (Yumuşak)</option>
+          <option value="'Times New Roman', Times, serif">Times New Roman</option>
+          <option value="Consolas, 'Courier New', monospace">Consolas (Kod / Mono)</option>
+        </select>
+      </div>
+      <div class="session-font-size-row">
+        <span class="session-font-size-hint">Yazı Boyutu (Bu Oturum)</span>
+        <div class="nav-pill session-font-pill">
+          <button id="pop-font-dec" type="button" class="icon-btn small" title="Yazıyı Küçült">A−</button>
+          <span id="pop-font-scale-label" class="zoom-label">100%</span>
+          <button id="pop-font-inc" type="button" class="icon-btn small" title="Yazıyı Büyüt">A+</button>
+        </div>
       </div>
     </div>
 

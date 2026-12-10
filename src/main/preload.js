@@ -26,8 +26,9 @@ contextBridge.exposeInMainWorld('kenarAPI', {
   runAi: (payload) => ipcRenderer.invoke('ai:run', payload),
   listOllamaModels: (baseUrl) => ipcRenderer.invoke('ai:ollamaModels', baseUrl),
 
-  // Offline Word-by-Word OCR for scanned/image PDFs
+  // Offline Word-by-Word OCR for scanned/image PDFs & session typography relayout
   ocrPage: (pageIndex) => ipcRenderer.invoke('pdf:ocrPage', pageIndex),
+  relayoutSession: (opts) => ipcRenderer.invoke('pdf:relayoutSession', opts),
 
   // Window & system
   setWindowTitle: (title) => ipcRenderer.invoke('window:setTitle', title),

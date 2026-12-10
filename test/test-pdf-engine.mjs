@@ -442,9 +442,16 @@ async function runTests() {
   assert.equal(mdPdfCheck.annotations.length, 1);
   assert.equal(mdPdfCheck.annotations[0].id, 'md-hl-1');
 
-  // Real-world README.md stress test
+  // Real-world README.md stress test + Session Font relayout override test
   const readmeLoaded = loadMarkdownAndAnnotations(fs.readFileSync(path.resolve('README.md')), path.resolve('.'));
   assert.ok(readmeLoaded.pageCount >= 1 && readmeLoaded.outline.length >= 1, 'Gerçek README.md hatasız sayfalanmalı');
+  const readmeScaled = loadMarkdownAndAnnotations(
+    fs.readFileSync(path.resolve('README.md')),
+    path.resolve('.'),
+    { fontFamily: 'Verdana, sans-serif', fontScale: 1.35 },
+  );
+  assert.ok(readmeScaled.pageCount >= readmeLoaded.pageCount, 'Oturum font büyütmesi (135%) sayfalamayı yeniden akıtmalı');
+  assert.equal(readmeScaled.layout.fontSize, readmeLoaded.layout.fontSize, 'Oturum font ölçeği kalıcı belge layout değerini bozmamalı');
 
   console.log('\n✅ TÜM TESTLER BAŞARIYLA GEÇTİ! PDF, EPUB, Markdown (.md), OCR, Fill & Sign, Flatten, Lügat ve Türkçe karakterler %100 sağlam.');
 }

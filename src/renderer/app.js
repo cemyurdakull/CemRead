@@ -53,6 +53,8 @@ const state = {
   searchMatches: [],
   searchIndex: -1,
   readingModeOpen: false,
+  sessionFont: { family: '', scale: 1.0 },
+  relayoutSeq: 0,
   settingsDraft: null,
   listeningKeyRow: null,
 };
@@ -99,6 +101,7 @@ const els = {
   themeSelect: $('theme-select'),
   btnPaperColor: $('btn-paper-color'),
   toolbarPaperSwatch: $('toolbar-paper-swatch'),
+  toolbarFontBadge: $('toolbar-font-badge'),
   paperPopover: $('paper-popover'),
   popPaperEnabled: $('pop-paper-enabled'),
   popPaperPresets: $('pop-paper-presets'),
@@ -107,6 +110,11 @@ const els = {
   popAutoInk: $('pop-auto-ink'),
   popContrastBadge: $('pop-contrast-badge'),
   popPaperReset: $('pop-paper-reset'),
+  popSessionFont: $('pop-session-font'),
+  popFontDec: $('pop-font-dec'),
+  popFontInc: $('pop-font-inc'),
+  popFontScaleLabel: $('pop-font-scale-label'),
+  popFontReset: $('pop-font-reset'),
   kpfStep1: $('kpf-step1'),
   kpfStep2: $('kpf-step2'),
   kpfStep3: $('kpf-step3'),
@@ -375,13 +383,18 @@ function resolveEffectivePaperColors(cfg) {
   };
 }
 
+function isSessionFontActive() {
+  return Boolean(state.sessionFont?.family) || Math.abs((state.sessionFont?.scale || 1) - 1) > 0.01;
+}
+
 function applyPaperColorToDOM(cfg) {
   const enabled = Boolean(cfg.paperColorEnabled);
   const info = resolveEffectivePaperColors(cfg);
   const root = document.documentElement;
 
   els.toolbarPaperSwatch.style.background = enabled ? info.paperHex : 'var(--bg-card)';
-  els.btnPaperColor.classList.toggle('active', enabled);
+  els.btnPaperColor.classList.toggle('active', enabled || isSessionFontActive());
+  els.toolbarFontBadge?.classList.toggle('hidden', !isSessionFontActive());
 
   if (!enabled) {
     root.classList.remove('custom-paper-active');
@@ -455,6 +468,288 @@ function syncPaperPopoverUI(cfg, info) {
     btn.classList.toggle('active', enabled && btn.dataset.paper.toUpperCase() === info.paperHex);
   }
   formatContrastBadge(els.popContrastBadge, info, enabled);
+  if (els.popSessionFont) {
+    els.popSessionFont.value = state.sessionFont.family || '';
+  }
+  if (els.popFontScaleLabel) {
+    els.popFontScaleLabel.textContent = `${Math.round((state.sessionFont.scale || 1) * 100)}%`;
+  }
+  els.popFontReset?.classList.toggle('hidden', !isSessionFontActive());
+  els.toolbarFontBadge?.classList.toggle('hidden', !isSessionFontActive());
+  els.btnPaperColor?.classList.toggle('active', enabled || isSessionFontActive());
+}
+
+function applySessionTypographyCSS() {
+  if (!state.config) return;
+  const activeFam = state.sessionFont.family;
+  const scale = state.sessionFont.scale || 1;
+  const baseNoteSize = state.config.noteFontSize ?? 13;
+  const baseReadSize = state.config.readingFontSize ?? 18;
+  document.documentElement.style.setProperty('--note-font', activeFam || state.config.noteFont || 'Georgia, serif');
+  document.documentElement.style.setProperty('--note-font-size', `${Math.round(baseNoteSize * scale)}px`);
+  document.documentElement.style.setProperty('--reading-font', activeFam || state.config.readingFont || 'Georgia, serif');
+  document.documentElement.style.setProperty('--reading-font-size', `${Math.round(baseReadSize * scale)}px`);
+}
+
+function applySessionFontToCanvas(ctx, canvas, viewport, dpr, textContent, ocrWords = null) {
+  if (!isSessionFontActive()) return 0;
+  const cw = canvas.width;
+  const ch = canvas.height;
+  if (cw < 4 || ch < 4) return 0;
+
+  let imgData;
+  try {
+    imgData = ctx.getImageData(0, 0, cw, ch);
+  } catch {
+    return 0;
+  }
+  const pixels = imgData.data;
+
+  const sampleRunColors = (rawX0, rawY0, rawX1, rawY1) => {
+    const px0 = Math.max(0, Math.min(cw - 2, rawX0));
+    const py0 = Math.max(0, Math.min(ch - 2, rawY0));
+    const px1 = Math.max(px0 + 2, Math.min(cw, rawX1));
+    const py1 = Math.max(py0 + 2, Math.min(ch, rawY1));
+
+    const perim = [];
+    const stepX = Math.max(1, Math.floor((px1 - px0) / 28));
+    const stepY = Math.max(1, Math.floor((py1 - py0) / 14));
+
+    const pushPx = (x, y) => {
+      const off = (y * cw + x) * 4;
+      const r = pixels[off];
+      const g = pixels[off + 1];
+      const b = pixels[off + 2];
+      perim.push({ r, g, b, lum: 0.2126 * r + 0.7152 * g + 0.0722 * b });
+    };
+
+    for (let x = px0; x < px1; x += stepX) {
+      pushPx(x, py0);
+      pushPx(x, py1 - 1);
+    }
+    for (let y = py0; y < py1; y += stepY) {
+      pushPx(px0, y);
+      pushPx(px1 - 1, y);
+    }
+    if (perim.length < 4) return null;
+
+    perim.sort((a, b) => a.lum - b.lum);
+    const mid = perim[Math.floor(perim.length * 0.5)];
+    const iqr = perim[Math.floor(perim.length * 0.85)].lum - perim[Math.floor(perim.length * 0.15)].lum;
+    // Skip solid-box erasing if text sits directly over a high-variance photo/illustration
+    if (iqr > 68) return null;
+
+    const bgR = mid.r;
+    const bgG = mid.g;
+    const bgB = mid.b;
+    const bgLum = mid.lum;
+
+    let maxDiff = 0;
+    const inStrideX = Math.max(1, Math.floor((px1 - px0) / 48));
+    const inStrideY = Math.max(1, Math.floor((py1 - py0) / 18));
+    const candidates = [];
+
+    for (let y = py0; y < py1; y += inStrideY) {
+      const rowOff = y * cw;
+      for (let x = px0; x < px1; x += inStrideX) {
+        const off = (rowOff + x) * 4;
+        const r = pixels[off];
+        const g = pixels[off + 1];
+        const b = pixels[off + 2];
+        const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        const diff = Math.abs(lum - bgLum);
+        if (diff > 20) {
+          if (diff > maxDiff) maxDiff = diff;
+          candidates.push({ r, g, b, diff });
+        }
+      }
+    }
+    if (maxDiff < 20 || !candidates.length) return null;
+
+    const threshold = maxDiff * 0.55;
+    let sumR = 0;
+    let sumG = 0;
+    let sumB = 0;
+    let cnt = 0;
+    for (const c of candidates) {
+      if (c.diff >= threshold) {
+        sumR += c.r;
+        sumG += c.g;
+        sumB += c.b;
+        cnt++;
+      }
+    }
+    if (!cnt) return null;
+
+    return {
+      bgR,
+      bgG,
+      bgB,
+      inkR: Math.round(sumR / cnt),
+      inkG: Math.round(sumG / cnt),
+      inkB: Math.round(sumB / cnt),
+    };
+  };
+
+  const runs = [];
+  if (textContent && Array.isArray(textContent.items) && textContent.items.length > 0) {
+    for (const item of textContent.items) {
+      if (!item.str || !item.str.trim()) continue;
+      const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
+      const angle = Math.atan2(tx[1], tx[0]);
+      if (Math.abs(angle) > 0.03) continue;
+      const style = textContent.styles?.[item.fontName] || {};
+      if (style.vertical) continue;
+      const fontHeight = Math.hypot(tx[2], tx[3]);
+      if (fontHeight < 4.5 || fontHeight > 140) continue;
+
+      const bx = tx[4];
+      const by = tx[5];
+      const targetW = item.width > 0 ? item.width * viewport.scale : fontHeight * item.str.length * 0.52;
+      if (targetW < 1.5) continue;
+
+      const colors = sampleRunColors(
+        Math.floor((bx - 1) * dpr),
+        Math.floor((by - fontHeight * 0.88) * dpr),
+        Math.ceil((bx + targetW + 1) * dpr),
+        Math.ceil((by + fontHeight * 0.25) * dpr),
+      );
+      if (!colors) continue;
+
+      const fontMeta = `${item.fontName || ''} ${style.fontFamily || ''}`;
+      runs.push({
+        str: item.str,
+        bx,
+        by,
+        fontHeight,
+        targetW,
+        isBold: /bold|black|heavy|demi|semibold/i.test(fontMeta),
+        isItalic: /italic|oblique|inclined/i.test(fontMeta),
+        ...colors,
+      });
+    }
+  } else if (Array.isArray(ocrWords) && ocrWords.length > 0) {
+    for (const w of ocrWords) {
+      if (!w.text || !w.text.trim()) continue;
+      const bx = w.x * viewport.width;
+      const boxY = w.y * viewport.height;
+      const boxH = w.h * viewport.height;
+      const targetW = w.w * viewport.width;
+      const by = boxY + boxH * 0.82;
+      const fontHeight = Math.max(6, boxH * 0.90);
+
+      const colors = sampleRunColors(
+        Math.floor((bx - 1) * dpr),
+        Math.floor((boxY - 1) * dpr),
+        Math.ceil((bx + targetW + 1) * dpr),
+        Math.ceil((boxY + boxH + 1) * dpr),
+      );
+      if (!colors) continue;
+
+      runs.push({
+        str: w.text,
+        bx,
+        by,
+        fontHeight,
+        targetW,
+        isBold: false,
+        isItalic: false,
+        ...colors,
+      });
+    }
+  }
+
+  if (!runs.length) return 0;
+
+  // Pass 1: Erase all original glyph boxes first so adjacent descenders/ascenders never clip each other
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (const r of runs) {
+    ctx.fillStyle = `rgb(${r.bgR},${r.bgG},${r.bgB})`;
+    ctx.fillRect(r.bx - 0.8, r.by - r.fontHeight * 0.86, r.targetW + 1.6, r.fontHeight * 1.11);
+  }
+
+  // Pass 2: Draw crisp replacement glyphs in the chosen session font
+  const activeFamily = state.sessionFont.family || "Georgia, 'Times New Roman', serif";
+  const isReflowDoc = state.docFormat === 'markdown' || state.docFormat === 'epub';
+  const drawScale = isReflowDoc ? 1.0 : (state.sessionFont.scale || 1.0);
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+
+  for (const r of runs) {
+    const sz = r.fontHeight * drawScale;
+    ctx.font = `${r.isItalic ? 'italic ' : ''}${r.isBold ? '700 ' : '400 '}${sz.toFixed(2)}px ${activeFamily}`;
+    ctx.fillStyle = `rgb(${r.inkR},${r.inkG},${r.inkB})`;
+    const measured = ctx.measureText(r.str).width;
+    if (measured <= 0.5) continue;
+
+    let sx = 1;
+    if (measured > r.targetW * 1.02) {
+      sx = r.targetW / measured;
+    } else if (r.str.length >= 4 && measured < r.targetW * 0.84) {
+      sx = Math.min(1.15, r.targetW / measured);
+    }
+
+    if (Math.abs(sx - 1) > 0.015) {
+      ctx.save();
+      ctx.translate(r.bx, r.by);
+      ctx.scale(sx, 1);
+      ctx.fillText(r.str, 0, 0);
+      ctx.restore();
+    } else {
+      ctx.fillText(r.str, r.bx, r.by);
+    }
+  }
+  ctx.restore();
+  return runs.length;
+}
+
+async function applySessionFontChange({ scaleChanged = false } = {}) {
+  applySessionTypographyCSS();
+  if (state.config) {
+    syncPaperPopoverUI(state.config, resolveEffectivePaperColors(state.config));
+  }
+  if (!state.pdfDoc) return;
+
+  const vc = els.viewerContainer;
+  const prevMax = Math.max(1, vc.scrollHeight - vc.clientHeight);
+  const scrollFraction = vc.scrollTop / prevMax;
+
+  const isReflowDoc = state.docFormat === 'markdown' || state.docFormat === 'epub';
+  if (isReflowDoc && scaleChanged && typeof window.kenarAPI.relayoutSession === 'function') {
+    const seq = ++state.relayoutSeq;
+    const res = await window.kenarAPI.relayoutSession({
+      filePath: state.filePath,
+      fontFamily: state.sessionFont.family,
+      fontScale: state.sessionFont.scale,
+    });
+    if (seq !== state.relayoutSeq || !res) return;
+    if (state.pdfDoc) {
+      try { await state.pdfDoc.destroy(); } catch { /* ignore */ }
+    }
+    state.pdfDoc = await pdfjsLib.getDocument({ data: res.displayBytes }).promise;
+    state.pageCount = state.pdfDoc.numPages;
+    state.currentPage = Math.min(state.currentPage, state.pageCount);
+    state.docOutline = res.outline || state.docOutline;
+    els.pageCount.textContent = String(state.pageCount);
+    els.pageInput.max = String(state.pageCount);
+    els.pageInput.value = String(state.currentPage);
+    await buildPagePlaceholders();
+    await loadOutline();
+    const nextMax = Math.max(0, vc.scrollHeight - vc.clientHeight);
+    vc.scrollTop = Math.round(scrollFraction * nextMax);
+    return;
+  }
+
+  // Re-render visible & cached pages in-place without losing scroll position
+  const curIdx = Math.max(0, state.currentPage - 1);
+  for (const pv of state.pageViews.values()) {
+    pv.rendered = false;
+  }
+  const immediateTargets = [curIdx, curIdx - 1, curIdx + 1].filter((idx) => idx >= 0 && idx < state.pageCount);
+  for (const idx of immediateTargets) {
+    await ensurePageRendered(idx);
+  }
 }
 
 window.__kenarPaperInspect = () => ({
@@ -516,6 +811,16 @@ window.__cemReadSmokeExtra = async () => {
     }
   }
 
+  // Verify session font switching & responsive ribbon wrapping
+  state.sessionFont.family = 'Verdana, Geneva, sans-serif';
+  state.sessionFont.scale = 1.1;
+  await applySessionFontChange({ scaleChanged: true });
+  const sessionFontActive = !els.toolbarFontBadge.classList.contains('hidden');
+  state.sessionFont.family = '';
+  state.sessionFont.scale = 1.0;
+  await applySessionFontChange({ scaleChanged: true });
+  const ribbonResponsiveWrap = getComputedStyle(els.ribbonChips).flexWrap === 'wrap';
+
   return {
     beforeCount,
     marqueeVisible,
@@ -527,6 +832,8 @@ window.__cemReadSmokeExtra = async () => {
     aiHiddenByDefault,
     spreads,
     doubleClass,
+    sessionFontActive,
+    ribbonResponsiveWrap,
     docFormat: state.docFormat,
   };
 };
@@ -593,10 +900,7 @@ function applyConfigToUI(cfg) {
   document.documentElement.style.setProperty('--page-brightness', `${cfg.pageBrightness ?? 98}%`);
   document.documentElement.style.setProperty('--page-contrast', `${cfg.pageContrast ?? 100}%`);
   document.documentElement.style.setProperty('--ui-font', cfg.uiFont || "'Segoe UI', system-ui, sans-serif");
-  document.documentElement.style.setProperty('--note-font', cfg.noteFont || 'Georgia, serif');
-  document.documentElement.style.setProperty('--note-font-size', `${cfg.noteFontSize ?? 13}px`);
-  document.documentElement.style.setProperty('--reading-font', cfg.readingFont || 'Georgia, serif');
-  document.documentElement.style.setProperty('--reading-font-size', `${cfg.readingFontSize ?? 18}px`);
+  applySessionTypographyCSS();
 
   els.themeSelect.value = cfg.theme || 'sepia';
   els.readingFontSelect.value = cfg.readingFont || 'Georgia, serif';
@@ -720,6 +1024,7 @@ function renderShortcutRibbon() {
       chip.append(kbd, swatch);
     } else {
       const text = document.createElement('span');
+      text.className = 'chip-text';
       text.textContent = shortLabel[sc.type] || sc.label || sc.type;
       chip.append(kbd, swatch, text);
     }
@@ -1123,6 +1428,9 @@ async function ensurePageRendered(pageIndex) {
     if (hasText) {
       pv.isImagePage = false;
       pv.shell.classList.remove('image-page');
+      if (isSessionFontActive()) {
+        applySessionFontToCanvas(ctx, pv.canvas, viewport, dpr, textContent, null);
+      }
       const textLayer = new pdfjsLib.TextLayer({
         textContentSource: textContent,
         container: pv.textLayer,
@@ -1132,6 +1440,9 @@ async function ensurePageRendered(pageIndex) {
     } else if (state.ocrCache.has(pageIndex)) {
       // Cached OCR words available immediately (e.g., after zooming or switching Tek/Çift)!
       const cached = state.ocrCache.get(pageIndex);
+      if (isSessionFontActive()) {
+        applySessionFontToCanvas(ctx, pv.canvas, viewport, dpr, null, cached.words);
+      }
       mountOcrWordsToTextLayer(pv, cached.words);
     } else {
       // Scanned / image-only page: kick off automatic background Turkish+English word-by-word OCR!
@@ -1216,8 +1527,13 @@ async function ensurePageOcr(pageIndex) {
       state.ocrCache.set(pageIndex, data);
       const livePv = state.pageViews.get(pageIndex);
       if (livePv && livePv.rendered) {
-        mountOcrWordsToTextLayer(livePv, data.words);
-        renderPageSearchHighlights(pageIndex);
+        if (isSessionFontActive()) {
+          livePv.rendered = false;
+          await ensurePageRendered(pageIndex);
+        } else {
+          mountOcrWordsToTextLayer(livePv, data.words);
+          renderPageSearchHighlights(pageIndex);
+        }
       }
       if (data.words.length > 0 && !state.imagePageHintShown) {
         state.imagePageHintShown = true;
@@ -1238,7 +1554,7 @@ async function ensurePageOcr(pageIndex) {
 
 async function setZoom(newZoom, immediate = true) {
   if (!state.pdfDoc) return;
-  const clamped = Math.max(0.5, Math.min(3.0, Math.round(newZoom * 100) / 100));
+  const clamped = Math.max(0.35, Math.min(3.0, Math.round(newZoom * 100) / 100));
   if (clamped === state.zoom && !state.zoomCommitTimer) return;
   state.zoom = clamped;
   els.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
@@ -1266,13 +1582,13 @@ async function fitPageWidth() {
   if (!state.pdfDoc) return;
   const page = await state.pdfDoc.getPage(state.currentPage);
   const baseVp = page.getViewport({ scale: 1 });
-  const isDouble = state.config?.viewMode === 'double' && state.pageCount > 1;
+  const cw = els.viewerContainer.clientWidth;
+  const isDouble = state.config?.viewMode === 'double' && state.pageCount > 1 && cw >= 720;
+  const marginAllowance = cw >= 1180 ? 580 : cw >= 860 ? 290 : 28;
+  const avail = Math.max(220, cw - marginAllowance);
   if (isDouble) {
-    const avail = Math.max(460, els.viewerContainer.clientWidth - 570);
     await setZoom(avail / (baseVp.width * 2));
   } else {
-    // Leave room for both margin lanes (~560px) or fit nicely when window is narrower
-    const avail = Math.max(420, els.viewerContainer.clientWidth - 580);
     await setZoom(avail / baseVp.width);
   }
 }
@@ -1671,15 +1987,18 @@ function renderPageAnnotations(pageIndex, focusNoteId = null) {
   }
 
   // Resolve vertical collisions cleanly in each margin lane so bubbles NEVER overlap
+  const stageW = Math.max(pv.stage.clientWidth, shellOffsetLeft + w);
+  const effBubbleW = Math.min(BUBBLE_W, Math.max(180, stageW - 16));
   for (const sideKey of ['left', 'right']) {
     const items = sides[sideKey].sort((a, b) => a.desiredY - b.desiredY);
     let cursorY = 4;
     for (const item of items) {
       const estHeight = Math.max(122, 108 + Math.min(130, Math.ceil((item.ann.noteText || '').length / 30) * 19));
       const y = Math.max(item.desiredY, cursorY);
-      const x = sideKey === 'right'
+      const rawX = sideKey === 'right'
         ? shellOffsetLeft + w + MARGIN_GAP
-        : Math.max(8, shellOffsetLeft - BUBBLE_W - MARGIN_GAP);
+        : shellOffsetLeft - effBubbleW - MARGIN_GAP;
+      const x = Math.max(6, Math.min(stageW - effBubbleW - 6, rawX));
       autoLayout.set(item.ann.id, { x, y, side: sideKey });
       cursorY = y + estHeight + VERTICAL_GAP;
     }
@@ -3634,16 +3953,24 @@ function bindEvents() {
     await window.kenarAPI.saveConfig(state.config);
   });
 
-  // Quick Paper Color Popover
+  // Quick Paper Color & Session Font Popover
+  const positionPaperPopover = () => {
+    const rect = els.btnPaperColor.getBoundingClientRect();
+    const popW = Math.min(296, window.innerWidth - 16);
+    const desiredLeft = rect.right - popW;
+    const clampedLeft = Math.max(8, Math.min(window.innerWidth - popW - 8, desiredLeft));
+    els.paperPopover.style.top = `${Math.min(window.innerHeight - 120, rect.bottom + 6)}px`;
+    els.paperPopover.style.left = `${clampedLeft}px`;
+    els.paperPopover.style.right = 'auto';
+  };
+
   els.btnPaperColor.addEventListener('click', (e) => {
     e.stopPropagation();
     const isHidden = els.paperPopover.classList.contains('hidden');
     if (isHidden) {
-      const rect = els.btnPaperColor.getBoundingClientRect();
-      els.paperPopover.style.top = `${rect.bottom + 6}px`;
-      els.paperPopover.style.right = `${Math.max(12, window.innerWidth - rect.right)}px`;
       syncPaperPopoverUI(state.config, resolveEffectivePaperColors(state.config));
       els.paperPopover.classList.remove('hidden');
+      positionPaperPopover();
     } else {
       els.paperPopover.classList.add('hidden');
     }
@@ -3684,6 +4011,31 @@ function bindEvents() {
   els.popPaperReset.addEventListener('click', () => {
     commitPaperChange({ paperColorEnabled: false });
     showToast('Tema varsayılan kağıt rengine dönüldü', 1500);
+  });
+
+  // Session-only Font Family & Font Scale controls inside Paper Popover
+  els.popSessionFont.addEventListener('change', () => {
+    state.sessionFont.family = els.popSessionFont.value;
+    const isReflow = state.docFormat === 'markdown' || state.docFormat === 'epub';
+    applySessionFontChange({ scaleChanged: isReflow });
+  });
+  els.popFontDec.addEventListener('click', () => {
+    const next = Math.max(0.80, Math.round((state.sessionFont.scale - 0.05) * 100) / 100);
+    if (next === state.sessionFont.scale) return;
+    state.sessionFont.scale = next;
+    applySessionFontChange({ scaleChanged: true });
+  });
+  els.popFontInc.addEventListener('click', () => {
+    const next = Math.min(1.40, Math.round((state.sessionFont.scale + 0.05) * 100) / 100);
+    if (next === state.sessionFont.scale) return;
+    state.sessionFont.scale = next;
+    applySessionFontChange({ scaleChanged: true });
+  });
+  els.popFontReset.addEventListener('click', () => {
+    const scaleWasChanged = Math.abs((state.sessionFont.scale || 1) - 1) > 0.01;
+    state.sessionFont.family = '';
+    state.sessionFont.scale = 1.0;
+    applySessionFontChange({ scaleChanged: scaleWasChanged || state.docFormat === 'markdown' });
   });
 
   // Reading Mode
@@ -4092,6 +4444,18 @@ function bindEvents() {
   // OS "Open With" event
   window.kenarAPI.onOpenFileFromOS((fp) => {
     if (fp) loadPdfFromPath(fp);
+  });
+
+  // Responsive window resize handler: re-clamp popover & re-anchor margin bubbles across breakpoints
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    if (!els.paperPopover.classList.contains('hidden')) {
+      positionPaperPopover();
+    }
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (state.pdfDoc) refreshAllRenderedAnnotations();
+    }, 110);
   });
 }
 

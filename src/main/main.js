@@ -196,8 +196,8 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1380,
     height: 900,
-    minWidth: 940,
-    minHeight: 620,
+    minWidth: 360,
+    minHeight: 380,
     title: 'CemRead - ReadLikeCem',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     backgroundColor: '#EFE6D2',
@@ -251,7 +251,20 @@ function createWindow() {
               },
             };
           })()`);
-          const result = JSON.stringify({ ...report, errors }, null, 2);
+          mainWindow.setSize(410, 620);
+          await new Promise((r) => setTimeout(r, 150));
+          const narrowLayout = await mainWindow.webContents.executeJavaScript(`(() => {
+            const tb = document.querySelector('.toolbar');
+            const rb = document.querySelector('.shortcut-ribbon');
+            return {
+              innerWidth: window.innerWidth,
+              toolbarHeight: tb?.offsetHeight,
+              toolbarOverflow: tb ? tb.scrollWidth - tb.clientWidth : 0,
+              ribbonHeight: rb?.offsetHeight,
+              ribbonOverflow: rb ? rb.scrollWidth - rb.clientWidth : 0,
+            };
+          })()`);
+          const result = JSON.stringify({ ...report, narrowWidthBound: mainWindow.getBounds().width, narrowLayout, errors }, null, 2);
           console.log('SMOKE_REPORT:' + result);
           if (process.env.KENARPDF_SMOKE_OUT) {
             fs.writeFileSync(process.env.KENARPDF_SMOKE_OUT, result, 'utf8');
@@ -370,6 +383,35 @@ ipcMain.handle('pdf:ocrPage', async (_event, pageIndex) => {
   if (!pdfBytes) return { words: [], lines: [] };
   const ocr = await getOcrService();
   return ocr.recognizePdfPageWords(pdfBytes, Number(pageIndex) || 0);
+});
+
+ipcMain.handle('pdf:relayoutSession', async (_event, { fontFamily, fontScale } = {}) => {
+  if (!currentSourceBytes || (currentDocFormat !== 'epub' && currentDocFormat !== 'markdown')) {
+    return null;
+  }
+  const override = {
+    fontFamily: String(fontFamily || ''),
+    fontScale: Number(fontScale) || 1,
+  };
+  if (currentDocFormat === 'epub') {
+    const epub = await getEpubEngine();
+    const { pageCount, outline, displayBytes, renderedPdfBytes } = epub.loadEpubAndAnnotations(currentSourceBytes, override);
+    currentEpubRenderedPdf = renderedPdfBytes;
+    return {
+      pageCount,
+      outline,
+      displayBytes: new Uint8Array(displayBytes),
+    };
+  }
+  const md = await getMarkdownEngine();
+  const baseDir = currentDocPath ? path.dirname(currentDocPath) : null;
+  const { pageCount, outline, displayBytes, renderedPdfBytes } = md.loadMarkdownAndAnnotations(currentSourceBytes, baseDir, override);
+  currentEpubRenderedPdf = renderedPdfBytes;
+  return {
+    pageCount,
+    outline,
+    displayBytes: new Uint8Array(displayBytes),
+  };
 });
 
 async function openPdfFile(filePath) {

@@ -142,22 +142,26 @@ html, body {
 
 /* Toolbar */
 .toolbar {
-  height: 48px;
-  padding: 0 12px;
+  min-height: 48px;
+  height: auto;
+  padding: 5px 12px;
   background: var(--bg-toolbar);
   border-bottom: 1px solid var(--border);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
   flex-shrink: 0;
   z-index: 30;
 }
 
 .toolbar-group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
 }
 
 .divider {
@@ -305,31 +309,26 @@ button {
   outline: none;
 }
 
-/* Shortcut Ribbon — Compact, centered, zero-clutter */
+/* Shortcut Ribbon — Compact, centered, responsive multi-row wrap */
 .shortcut-ribbon {
-  height: 32px;
-  padding: 0 12px;
+  min-height: 32px;
+  height: auto;
+  padding: 4px 10px;
   background: var(--bg-ribbon);
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-}
-
-.shortcut-ribbon::-webkit-scrollbar {
-  display: none;
 }
 
 .ribbon-chips {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px 5px;
   flex: 1;
   min-width: 0;
 }
@@ -924,11 +923,23 @@ html.custom-paper-active .reading-content {
   flex-shrink: 0;
 }
 
+.toolbar-font-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  line-height: 1.2;
+}
+
 .paper-popover {
   position: fixed;
   top: 54px;
-  right: 120px;
-  width: 286px;
+  right: 16px;
+  width: min(296px, calc(100vw - 16px));
+  max-height: calc(100vh - 72px);
+  overflow-y: auto;
   z-index: 95;
   background: var(--bg-card);
   border: 1px solid var(--border);
@@ -937,7 +948,58 @@ html.custom-paper-active .reading-content {
   box-shadow: var(--shadow-bubble);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 9px;
+}
+
+.paper-pop-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 2px 0;
+}
+
+.tiny-btn {
+  padding: 2px 7px;
+  font-size: 11px;
+  border-radius: 6px;
+}
+
+.session-font-row {
+  display: flex;
+  width: 100%;
+}
+
+.session-font-select {
+  width: 100%;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-main);
+  padding: 0 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+}
+
+.session-font-select:focus {
+  border-color: var(--accent);
+}
+
+.session-font-size-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.session-font-size-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.session-font-pill {
+  padding: 1px 4px;
 }
 
 .paper-pop-head {
@@ -1091,20 +1153,22 @@ html.custom-paper-active .reading-content {
 
 /* Fill & Sign Bar */
 .fill-bar {
-  height: 40px;
-  padding: 0 14px;
+  min-height: 40px;
+  height: auto;
+  padding: 5px 12px;
   background: var(--bg-card);
   border-bottom: 1px solid var(--border);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 6px 10px;
   flex-shrink: 0;
-  overflow-x: auto;
 }
 
 .fill-bar-group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -2173,6 +2237,142 @@ html.fill-tool-placing .page-shell .textLayer {
   border-radius: 99px;
   font-size: 13px;
   font-weight: 500;
+  max-width: calc(100vw - 24px);
+  text-align: center;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
   pointer-events: none;
+}
+
+/* ---------------------------------------------------------------------------
+   Responsive Split-Screen & Narrow Window Breakpoints (down to 360px)
+   --------------------------------------------------------------------------- */
+@media (max-width: 1180px) {
+  .page-stage {
+    padding: 0 140px;
+  }
+  .pages-container.view-double .page-stage.spread-left {
+    padding: 0 6px 0 132px;
+  }
+  .pages-container.view-double .page-stage.spread-right {
+    padding: 0 132px 0 6px;
+  }
+  #btn-open span,
+  #btn-region-mode span,
+  #btn-fill-toggle span,
+  #btn-add-note span {
+    display: none;
+  }
+  .tool-btn {
+    padding: 0 8px;
+  }
+}
+
+@media (max-width: 860px) {
+  .toolbar {
+    justify-content: center;
+    padding: 4px 8px;
+    gap: 4px 5px;
+  }
+  .toolbar-group {
+    display: contents;
+  }
+  .toolbar .divider {
+    display: none;
+  }
+  #btn-save span:not(.dirty-dot),
+  .paper-btn-text {
+    display: none;
+  }
+  .icon-btn {
+    width: 29px;
+    height: 29px;
+  }
+  .tool-btn {
+    height: 29px;
+    padding: 0 7px;
+  }
+  .theme-select {
+    height: 29px;
+  }
+  .ribbon-sep {
+    display: none;
+  }
+  .viewer-container {
+    padding: 16px 8px 64px 8px;
+  }
+  .page-stage,
+  .pages-container.view-double .page-stage.spread-left,
+  .pages-container.view-double .page-stage.spread-right {
+    padding: 0 10px;
+  }
+  .sidebar {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 48;
+    max-width: calc(100vw - 36px);
+    box-shadow: var(--shadow-bubble);
+  }
+  .sidebar.collapsed {
+    margin-left: -320px;
+  }
+  .note-bubble {
+    width: min(244px, calc(100vw - 28px));
+  }
+}
+
+@media (max-width: 560px) {
+  .shortcut-chip {
+    height: 22px;
+    padding: 0 5px 0 3px;
+    font-size: 11px;
+  }
+  .shortcut-chip .chip-text {
+    display: none;
+  }
+  .theme-select {
+    max-width: 110px;
+    padding: 0 5px;
+    font-size: 11.5px;
+  }
+  .seg-btn {
+    padding: 4px 6px;
+    font-size: 11px;
+  }
+  #page-input {
+    width: 34px;
+  }
+  .zoom-label {
+    min-width: 36px;
+    font-size: 11.5px;
+  }
+  .search-bar {
+    left: 10px;
+    right: 10px;
+    top: auto;
+  }
+  .search-bar input {
+    width: auto;
+    flex: 1;
+    min-width: 0;
+  }
+  .welcome-card {
+    padding: 22px 16px;
+  }
+  .welcome-actions {
+    flex-wrap: wrap;
+  }
+  .form-row.two-col {
+    grid-template-columns: 1fr;
+  }
+  .modal-tabs {
+    overflow-x: auto;
+    padding: 0 10px;
+  }
+  .modal-tab {
+    white-space: nowrap;
+    padding: 9px 10px;
+    font-size: 12px;
+  }
 }

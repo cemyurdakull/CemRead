@@ -212,7 +212,7 @@ function normalizeMuPdfOutline(items) {
  * Loads an EPUB file, extracts any previously embedded CemRead annotations from inside the EPUB zip,
  * lays out the book with MuPDF into clean paginated PDF bytes (with selectable Turkish UTF-8 text & outline).
  */
-export function loadEpubAndAnnotations(rawBytes) {
+export function loadEpubAndAnnotations(rawBytes, layoutOverride = null) {
   const bytes = Buffer.isBuffer(rawBytes) ? rawBytes : Buffer.from(rawBytes);
   let storedMeta = null;
   try {
@@ -229,8 +229,11 @@ export function loadEpubAndAnnotations(rawBytes) {
     fontSize: Number(storedMeta?.layout?.fontSize) || DEFAULT_LAYOUT.fontSize,
   };
 
+  const scale = Math.max(0.7, Math.min(1.6, Number(layoutOverride?.fontScale) || 1));
+  const effectiveFontSize = +(layout.fontSize * scale).toFixed(2);
+
   const doc = mupdf.Document.openDocument(bytes, 'application/epub+zip');
-  doc.layout(layout.width, layout.height, layout.fontSize);
+  doc.layout(layout.width, layout.height, effectiveFontSize);
 
   const pageCount = doc.countPages();
   let outline = [];

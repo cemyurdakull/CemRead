@@ -464,9 +464,16 @@ function consumeList(lines, startIdx, ctx) {
   return { xml: `<${tag}>\n${liXml}\n</${tag}>`, nextIndex: i };
 }
 
-function compileMarkdownToXhtml(markdownText, baseDir = null) {
+function compileMarkdownToXhtml(markdownText, baseDir = null, fontFamilyOverride = '') {
   const { body, meta } = parseFrontmatter(sanitizeXmlChars(markdownText));
   const ctx = { headings: [], baseDir };
+  const bodyFontCss = fontFamilyOverride
+    ? (/mono|consolas|courier/i.test(fontFamilyOverride)
+        ? 'monospace'
+        : /sans|segoe|verdana|calibri|trebuchet|tahoma|arial/i.test(fontFamilyOverride)
+          ? 'sans-serif'
+          : 'Georgia, serif')
+    : 'Georgia, serif';
 
   let fmXml = '';
   if (meta && (meta.title || meta.author || meta.date)) {
@@ -489,7 +496,7 @@ function compileMarkdownToXhtml(markdownText, baseDir = null) {
 <title>CemRead Markdown</title>
 <style>
   body {
-    font-family: Georgia, serif;
+    font-family: ${bodyFontCss};
     color: #1F2328;
     line-height: 1.62;
     margin: 26pt 32pt;
@@ -674,7 +681,7 @@ function buildHeadingOutline(headings, doc) {
  * compiles GFM Markdown to strict XHTML, and lays it out via MuPDF into crisp paginated PDF bytes
  * with selectable Turkish UTF-8 text and a hierarchical Table of Contents (`outline`).
  */
-export function loadMarkdownAndAnnotations(rawBytes, baseDir = null) {
+export function loadMarkdownAndAnnotations(rawBytes, baseDir = null, layoutOverride = null) {
   const { markdownBody, storedMeta } = extractMarkdownAndMeta(rawBytes);
 
   const layout = {
@@ -683,9 +690,16 @@ export function loadMarkdownAndAnnotations(rawBytes, baseDir = null) {
     fontSize: Number(storedMeta?.layout?.fontSize) || DEFAULT_LAYOUT.fontSize,
   };
 
-  const { xhtml, headings } = compileMarkdownToXhtml(markdownBody, baseDir);
+  const scale = Math.max(0.7, Math.min(1.6, Number(layoutOverride?.fontScale) || 1));
+  const effectiveFontSize = +(layout.fontSize * scale).toFixed(2);
+
+  const { xhtml, headings } = compileMarkdownToXhtml(
+    markdownBody,
+    baseDir,
+    String(layoutOverride?.fontFamily || ''),
+  );
   const doc = mupdf.Document.openDocument(Buffer.from(xhtml, 'utf8'), 'application/xhtml+xml');
-  doc.layout(layout.width, layout.height, layout.fontSize);
+  doc.layout(layout.width, layout.height, effectiveFontSize);
 
   const pageCount = Math.max(1, doc.countPages());
   const outline = buildHeadingOutline(headings, doc);

@@ -238,6 +238,24 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, result);
     }
 
+    if (pathname === '/api/pdf/relayout' && req.method === 'POST') {
+      const { filePath, fontFamily, fontScale } = JSON.parse((await readBodyBuffer(req)).toString('utf8'));
+      const session = sessions.get(filePath);
+      if (!session || (session.format !== 'epub' && session.format !== 'markdown')) {
+        return sendJson(res, 200, null);
+      }
+      const override = { fontFamily: String(fontFamily || ''), fontScale: Number(fontScale) || 1 };
+      const { pageCount, outline, displayBytes, renderedPdfBytes } = session.format === 'epub'
+        ? loadEpubAndAnnotations(session.bytes, override)
+        : loadMarkdownAndAnnotations(session.bytes, session.diskPath ? path.dirname(session.diskPath) : null, override);
+      session.renderedPdfBytes = renderedPdfBytes;
+      return sendJson(res, 200, {
+        pageCount,
+        outline,
+        displayBytesBase64: displayBytes.toString('base64'),
+      });
+    }
+
     // List PDFs in mounted data directory
     if (pathname === '/api/files' && req.method === 'GET') {
       return sendJson(res, 200, { files: listPdfsInDataDir(), dataDir: DATA_DIR });

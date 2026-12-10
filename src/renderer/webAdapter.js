@@ -308,6 +308,21 @@
       if (!res.ok) return { words: [], lines: [] };
       return res.json();
     },
+    async relayoutSession({ filePath, fontFamily, fontScale }) {
+      const res = await fetch('/api/pdf/relayout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filePath, fontFamily, fontScale }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (!data) return null;
+      return {
+        pageCount: data.pageCount,
+        outline: data.outline || null,
+        displayBytes: base64ToUint8Array(data.displayBytesBase64),
+      };
+    },
 
     async setWindowTitle(title) {
       document.title = title || 'CemRead - ReadLikeCem';
