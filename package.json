@@ -2,7 +2,7 @@
   "name": "cemread",
   "productName": "CemRead",
   "version": "1.0.0",
-  "description": "CemRead - ReadLikeCem: Tek tuşla çok renkli alt çizgi/boyama, sabitlenebilir kenar notları, özel kağıt rengi ve PDF'e doğrudan gömülü açıklama desteği sunan masaüstü & Docker PDF okuyucu.",
+  "description": "CemRead",
   "main": "src/main/main.js",
   "author": "CemRead",
   "license": "AGPL-3.0-only",
@@ -123,6 +123,7 @@
     },
     "linux": {
       "icon": "assets/icon.png",
+      "synopsis": "PDF, EPUB & Markdown Reader",
       "category": "Office",
       "mimeTypes": [
         "application/pdf",
