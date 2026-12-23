@@ -17,6 +17,9 @@
         <feColorMatrix id="kpf-step2" type="hueRotate" values="0" />
         <feColorMatrix id="kpf-step3" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" />
       </filter>
+      <filter id="kenar-sharpen-filter" color-interpolation-filters="sRGB">
+        <feConvolveMatrix order="3" preserveAlpha="true" kernelMatrix="0 -0.22 0  -0.22 1.88 -0.22  0 -0.22 0" />
+      </filter>
     </defs>
   </svg>
 
@@ -38,6 +41,9 @@
         </button>
         <button id="btn-save-as" class="icon-btn" title="Farklı Kaydet (Ctrl+Shift+S)" disabled>
           <svg viewBox="0 0 24 24"><path d="M19 12v7H5v-7H3v7a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/></svg>
+        </button>
+        <button id="btn-print" class="icon-btn" title="Yazdır (Ctrl+P)" disabled>
+          <svg viewBox="0 0 24 24"><path d="M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z"/></svg>
         </button>
         <div class="divider"></div>
         <button id="btn-undo" class="icon-btn" title="Geri Al (Ctrl+Z)" disabled>
@@ -375,6 +381,17 @@
           <button id="pop-font-inc" type="button" class="icon-btn small" title="Yazıyı Büyüt">A+</button>
         </div>
       </div>
+
+      <div class="paper-pop-divider"></div>
+      <div class="paper-pop-head">
+        <strong>Yazı Netliği</strong>
+      </div>
+      <div class="segmented sharpness-control" id="pop-sharpness-control" title="Sayfa yazı keskinliği ayarı">
+        <button type="button" data-sharpness="soft" class="seg-btn" title="Göz yormayan yumuşak kağıt hissi">Yumuşak</button>
+        <button type="button" data-sharpness="crisp" class="seg-btn active" title="2x yüksek çözünürlüklü keskin vektör yazılar">Net</button>
+        <button type="button" data-sharpness="hd" class="seg-btn" title="2.75x süper-örnekleme + mikro keskinleştirme (taranmış/küçük yazılar için)">Keskin HD</button>
+      </div>
+      <div id="pop-sharpness-hint" class="sharpness-hint">2x yüksek çözünürlüklü net vektör görünümü.</div>
     </div>
 
     <!-- Reflow / Font Reading Mode Overlay -->
@@ -648,6 +665,53 @@
         <div class="modal-footer">
           <button id="btn-cancel-settings" class="ghost-btn">Kapat</button>
           <button id="btn-save-settings" class="primary-btn">Ayarları Kaydet</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Print Options Modal (Ctrl+P) -->
+    <div id="print-modal" class="modal-backdrop hidden">
+      <div class="modal-dialog small-dialog" style="width:460px;">
+        <div class="modal-header">
+          <h2>🖨 Belgeyi Yazdır</h2>
+          <button id="btn-close-print" class="icon-btn">✕</button>
+        </div>
+        <div class="modal-body print-modal-body">
+          <div class="print-mode-group">
+            <label class="print-mode-card">
+              <input type="radio" name="print-mode" value="annotated" checked />
+              <div class="print-mode-info">
+                <strong>Çizimler, Formlar &amp; İmzalarla Yazdır</strong>
+                <span>Vurgular, alt çizgiler, doldurulan metinler ve imzalar belgeye işlenerek basılır.</span>
+              </div>
+            </label>
+            <label class="print-mode-card">
+              <input type="radio" name="print-mode" value="clean" />
+              <div class="print-mode-info">
+                <strong>Temiz Yazdır (Sadece Belge)</strong>
+                <span>Üzerindeki çizimler ve notlar olmadan orijinal ham belgeyi basar.</span>
+              </div>
+            </label>
+          </div>
+
+          <div class="print-range-section">
+            <div class="print-section-label">Sayfalar</div>
+            <div class="segmented print-range-control" id="print-range-control">
+              <button type="button" data-prange="all" class="seg-btn active">Tümü (<span id="print-total-pages">1</span>)</button>
+              <button type="button" data-prange="current" class="seg-btn">Geçerli (<span id="print-current-page">1</span>)</button>
+              <button type="button" data-prange="custom" class="seg-btn">Aralık</button>
+            </div>
+            <input id="inp-print-range" class="print-range-input hidden" type="text" placeholder="Örn: 1-3, 5, 8-10" />
+          </div>
+
+          <div class="print-toner-note">
+            <span>🛡️</span>
+            <span><strong>Otomatik Beyaz Kağıt Koruması:</strong> Ekranda Gece Modu veya özel kağıt rengi açık olsa bile kağıda saf beyaz arka planla basılır (toner dostu).</span>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-print-cancel" class="ghost-btn">İptal</button>
+          <button id="btn-print-confirm" class="primary-btn">🖨 Yazdır...</button>
         </div>
       </div>
     </div>

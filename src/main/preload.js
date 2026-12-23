@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('kenarAPI', {
   openPdfByPath: (filePath) => ipcRenderer.invoke('pdf:openPath', filePath),
   savePdf: (payload) => ipcRenderer.invoke('pdf:save', payload),
   savePdfAs: (payload) => ipcRenderer.invoke('pdf:saveAs', payload),
+  printPdf: (payload) => ipcRenderer.invoke('pdf:print', payload),
   getInitialFile: () => ipcRenderer.invoke('app:getInitialFile'),
   getPathForFile: (file) => webUtils.getPathForFile(file),
 

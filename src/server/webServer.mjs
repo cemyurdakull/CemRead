@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   loadPdfAndAnnotations,
   embedAnnotationsIntoPdf,
+  preparePrintPdf,
   writeFileAtomic,
 } from '../main/pdfEngine.mjs';
 import {
@@ -440,6 +441,34 @@ const server = http.createServer(async (req, res) => {
         'X-Saved-To-Disk': '0',
       });
       res.end(outBuf);
+      return;
+    }
+
+    // Prepare toner-friendly printable PDF (annotated or clean, optional page range)
+    if (pathname === '/api/pdf/print' && req.method === 'POST') {
+      const body = JSON.parse((await readBodyBuffer(req)).toString('utf8'));
+      const session = sessions.get(body.filePath);
+      if (!session) {
+        return sendJson(res, 404, { error: 'Açık belge oturumu bulunamadı.' });
+      }
+      const basePdfBytes = (session.format === 'epub' || session.format === 'markdown')
+        ? session.renderedPdfBytes
+        : session.bytes;
+      const prepared = preparePrintPdf(basePdfBytes, {
+        includeAnnotations: body.includeAnnotations !== false,
+        includeNoteIcons: Boolean(body.includeNoteIcons),
+        annotations: body.annotations || [],
+        formValues: body.formValues || null,
+        author: body.author || 'Okuyucu',
+        pageRange: body.pageRange || '',
+      });
+      res.writeHead(200, {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': 'inline; filename="cemread-print.pdf"',
+        'Content-Length': prepared.pdfBytes.length,
+        'X-Print-Pages': String(prepared.pageCount),
+      });
+      res.end(prepared.pdfBytes);
       return;
     }
 

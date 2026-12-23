@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
@@ -638,4 +639,149 @@ ipcMain.handle('pdf:saveAs', async (_event, { annotations, formValues, flatten, 
     format: targetLower.endsWith('.epub') ? 'epub' : isMarkdownPath(targetLower) ? 'markdown' : 'pdf',
     savedAt: new Date().toISOString(),
   };
+});
+
+ipcMain.handle('pdf:print', async (_event, payload = {}) => {
+  const basePdfBytes = (currentDocFormat === 'epub' || currentDocFormat === 'markdown')
+    ? currentEpubRenderedPdf
+    : currentSourceBytes;
+  if (!basePdfBytes) {
+    throw new Error('Yazdırılacak açık belge yok.');
+  }
+
+  const engine = await getPdfEngine();
+  const {
+    includeAnnotations = true,
+    includeNoteIcons = false,
+    annotations = [],
+    formValues = null,
+    author = 'Okuyucu',
+    pageRange = '',
+    dryRun = false,
+  } = payload;
+
+  const prepared = engine.preparePrintPdf(basePdfBytes, {
+    includeAnnotations: Boolean(includeAnnotations),
+    includeNoteIcons: Boolean(includeNoteIcons),
+    annotations,
+    formValues,
+    author,
+    pageRange,
+  });
+
+  if (dryRun) {
+    return {
+      ok: true,
+      dryRun: true,
+      pageCount: prepared.pageCount,
+      byteLength: prepared.pdfBytes.length,
+      includeAnnotations: Boolean(includeAnnotations),
+    };
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cemread-print-'));
+  let printWin = null;
+  try {
+    const renderedPages = engine.renderPdfPagesForPrint(prepared.pdfBytes, tmpDir);
+    const firstPage = renderedPages[0] || { widthPt: 595, heightPt: 842 };
+    const isLandscapeDefault = firstPage.widthPt > firstPage.heightPt;
+
+    const pagesHtml = renderedPages.map((pg, i) => {
+      const srcUrl = pathToFileURL(pg.pngPath).href;
+      const isLast = i === renderedPages.length - 1;
+      return `<div class="print-page${isLast ? ' last-page' : ''}" style="width:${pg.widthPt}pt;height:${pg.heightPt}pt;"><img src="${srcUrl}" alt="" /></div>`;
+    }).join('\n');
+
+    const html = `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8" />
+<style>
+  @page {
+    size: ${firstPage.widthPt}pt ${firstPage.heightPt}pt;
+    margin: 0;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .print-page {
+    background: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+  }
+  .print-page.last-page {
+    page-break-after: auto;
+    break-after: auto;
+  }
+  .print-page img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #ffffff;
+  }
+</style>
+</head>
+<body>${pagesHtml}</body>
+</html>`;
+
+    const htmlPath = path.join(tmpDir, 'print.html');
+    fs.writeFileSync(htmlPath, html, 'utf8');
+
+    printWin = new BrowserWindow({
+      show: false,
+      width: 900,
+      height: 1100,
+      backgroundColor: '#ffffff',
+      webPreferences: {
+        sandbox: false,
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+
+    await printWin.loadFile(htmlPath);
+    await printWin.webContents.executeJavaScript(`Promise.all(Array.from(document.images).map(img => img.complete ? Promise.resolve() : new Promise(r => { img.onload = r; img.onerror = r; })))`);
+
+    const printResult = await new Promise((resolve) => {
+      printWin.webContents.print(
+        {
+          silent: false,
+          printBackground: true,
+          landscape: isLandscapeDefault,
+          margins: { marginType: 'none' },
+        },
+        (success, failureReason) => {
+          resolve({
+            ok: Boolean(success),
+            canceled: !success && String(failureReason || '').toLowerCase().includes('cancel'),
+            failureReason: failureReason || '',
+          });
+        },
+      );
+    });
+
+    return {
+      ...printResult,
+      pageCount: prepared.pageCount,
+    };
+  } finally {
+    if (printWin && !printWin.isDestroyed()) {
+      printWin.destroy();
+    }
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // ignore temp cleanup errors
+    }
+  }
 });

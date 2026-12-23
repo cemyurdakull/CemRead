@@ -201,6 +201,57 @@
       return { ok: true, canceled: false, filePath: target, fileName: name };
     },
 
+    async printPdf({ filePath, includeAnnotations, includeNoteIcons, annotations, formValues, author, pageRange, dryRun }) {
+      const res = await fetch('/api/pdf/print', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filePath,
+          includeAnnotations,
+          includeNoteIcons,
+          annotations,
+          formValues,
+          author,
+          pageRange,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Yazdırma hazırlanamadı');
+      }
+      const pageCount = Number(res.headers.get('X-Print-Pages') || 0);
+      const blob = await res.blob();
+      if (dryRun) {
+        return { ok: true, dryRun: true, pageCount, byteLength: blob.size, includeAnnotations: Boolean(includeAnnotations) };
+      }
+      const url = URL.createObjectURL(blob);
+      const iframe = document.createElement('iframe');
+      iframe.style.position = 'fixed';
+      iframe.style.right = '0';
+      iframe.style.bottom = '0';
+      iframe.style.width = '1px';
+      iframe.style.height = '1px';
+      iframe.style.border = '0';
+      iframe.style.opacity = '0';
+      iframe.src = url;
+      document.body.appendChild(iframe);
+      iframe.onload = () => {
+        setTimeout(() => {
+          try {
+            iframe.contentWindow?.focus();
+            iframe.contentWindow?.print();
+          } catch {
+            window.open(url, '_blank', 'noopener');
+          }
+          setTimeout(() => {
+            iframe.remove();
+            URL.revokeObjectURL(url);
+          }, 60000);
+        }, 250);
+      };
+      return { ok: true, pageCount };
+    },
+
     async getInitialFile() {
       const params = new URLSearchParams(window.location.search);
       return params.get('file') || null;

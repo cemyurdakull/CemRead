@@ -73,6 +73,7 @@ const els = {
   btnOpen: $('btn-open'),
   btnSave: $('btn-save'),
   btnSaveAs: $('btn-save-as'),
+  btnPrint: $('btn-print'),
   dirtyDot: $('dirty-dot'),
   btnUndo: $('btn-undo'),
   btnRedo: $('btn-redo'),
@@ -115,6 +116,16 @@ const els = {
   popFontInc: $('pop-font-inc'),
   popFontScaleLabel: $('pop-font-scale-label'),
   popFontReset: $('pop-font-reset'),
+  popSharpnessControl: $('pop-sharpness-control'),
+  popSharpnessHint: $('pop-sharpness-hint'),
+  printModal: $('print-modal'),
+  btnClosePrint: $('btn-close-print'),
+  printRangeControl: $('print-range-control'),
+  printTotalPages: $('print-total-pages'),
+  printCurrentPage: $('print-current-page'),
+  inpPrintRange: $('inp-print-range'),
+  btnPrintCancel: $('btn-print-cancel'),
+  btnPrintConfirm: $('btn-print-confirm'),
   kpfStep1: $('kpf-step1'),
   kpfStep2: $('kpf-step2'),
   kpfStep3: $('kpf-step3'),
@@ -477,6 +488,71 @@ function syncPaperPopoverUI(cfg, info) {
   els.popFontReset?.classList.toggle('hidden', !isSessionFontActive());
   els.toolbarFontBadge?.classList.toggle('hidden', !isSessionFontActive());
   els.btnPaperColor?.classList.toggle('active', enabled || isSessionFontActive());
+  applySharpnessToUI(normalizeSharpness(cfg.textSharpness));
+}
+
+const SHARPNESS_HINTS = {
+  soft: 'Yumuşak kağıt hissi — uzun okumalarda göz yormaz, en düşük bellek kullanımı.',
+  crisp: '2x yüksek çözünürlüklü vektör çizim — pürüzsüz ve net harf kenarları.',
+  hd: '2.75x süper-örnekleme + keskinleştirme — küçük puntolar ve taranmış PDF’ler için jilet gibi net.',
+};
+
+function normalizeSharpness(val) {
+  return val === 'soft' || val === 'hd' ? val : 'crisp';
+}
+
+function getCanvasRenderScale(viewport) {
+  const mode = normalizeSharpness(state.config?.textSharpness);
+  const baseDpr = window.devicePixelRatio || 1;
+  let desired;
+  let maxArea;
+  if (mode === 'soft') {
+    desired = Math.min(Math.max(baseDpr, 1.0), 1.5);
+    maxArea = 10_000_000;
+  } else if (mode === 'hd') {
+    desired = Math.min(Math.max(baseDpr * 1.35, 2.75), 3.25);
+    maxArea = 18_000_000;
+  } else {
+    desired = Math.min(Math.max(baseDpr, 2.0), 2.5);
+    maxArea = 14_000_000;
+  }
+  const vpArea = Math.max(1, viewport.width * viewport.height);
+  const areaCap = Math.sqrt(maxArea / vpArea);
+  return Math.max(1.0, Math.min(desired, areaCap));
+}
+
+function applySharpnessToUI(mode) {
+  const norm = normalizeSharpness(mode);
+  document.documentElement.setAttribute('data-sharpness', norm);
+  if (els.popSharpnessControl) {
+    for (const btn of els.popSharpnessControl.querySelectorAll('.seg-btn')) {
+      btn.classList.toggle('active', btn.dataset.sharpness === norm);
+    }
+  }
+  if (els.popSharpnessHint) {
+    els.popSharpnessHint.textContent = SHARPNESS_HINTS[norm];
+  }
+}
+
+async function setTextSharpness(mode, save = true) {
+  const norm = normalizeSharpness(mode);
+  if (!state.config) return;
+  const changed = state.config.textSharpness !== norm;
+  state.config.textSharpness = norm;
+  applySharpnessToUI(norm);
+  if (save) {
+    await window.kenarAPI.saveConfig(state.config);
+  }
+  if (!state.pdfDoc || !changed) return;
+
+  const curIdx = Math.max(0, state.currentPage - 1);
+  for (const pv of state.pageViews.values()) {
+    pv.rendered = false;
+  }
+  const immediateTargets = [curIdx, curIdx - 1, curIdx + 1].filter((idx) => idx >= 0 && idx < state.pageCount);
+  for (const idx of immediateTargets) {
+    await ensurePageRendered(idx);
+  }
 }
 
 function applySessionTypographyCSS() {
@@ -821,6 +897,35 @@ window.__cemReadSmokeExtra = async () => {
   await applySessionFontChange({ scaleChanged: true });
   const ribbonResponsiveWrap = getComputedStyle(els.ribbonChips).flexWrap === 'wrap';
 
+  // Verify 3-level Text Sharpness rendering & Print dry-run
+  const prevSharp = normalizeSharpness(state.config?.textSharpness);
+  await setTextSharpness('soft', false);
+  const softCanvasW = state.pageViews.get(0)?.canvas?.width || 0;
+  await setTextSharpness('hd', false);
+  const hdCanvasW = state.pageViews.get(0)?.canvas?.width || 0;
+  const hdAttr = document.documentElement.getAttribute('data-sharpness');
+  await setTextSharpness(prevSharp, false);
+
+  const printAnnotated = typeof window.kenarAPI.printPdf === 'function'
+    ? await window.kenarAPI.printPdf({
+        filePath: state.filePath,
+        includeAnnotations: true,
+        annotations: state.annotations.filter((a) => !a.ephemeral),
+        formValues: state.formValues,
+        author: state.config?.author || 'Okuyucu',
+        pageRange: '1',
+        dryRun: true,
+      })
+    : null;
+  const printClean = typeof window.kenarAPI.printPdf === 'function'
+    ? await window.kenarAPI.printPdf({
+        filePath: state.filePath,
+        includeAnnotations: false,
+        pageRange: '1',
+        dryRun: true,
+      })
+    : null;
+
   return {
     beforeCount,
     marqueeVisible,
@@ -834,6 +939,11 @@ window.__cemReadSmokeExtra = async () => {
     doubleClass,
     sessionFontActive,
     ribbonResponsiveWrap,
+    sharpnessTest: { softCanvasW, hdCanvasW, hdAttr, scaledUp: hdCanvasW > softCanvasW },
+    printTest: {
+      annotatedOk: Boolean(printAnnotated?.ok && printAnnotated?.pageCount === 1 && printAnnotated?.byteLength > 500),
+      cleanOk: Boolean(printClean?.ok && printClean?.pageCount === 1 && printClean?.byteLength > 500),
+    },
     docFormat: state.docFormat,
   };
 };
@@ -908,6 +1018,7 @@ function applyConfigToUI(cfg) {
 
   setNoteVisibilityUI(cfg.noteVisibility || 'pinned');
   setViewModeUI(cfg.viewMode || 'single');
+  applySharpnessToUI(normalizeSharpness(cfg.textSharpness));
   applyPaperColorToDOM(cfg);
   const aiEnabled = Boolean(cfg.ai?.provider && cfg.ai.provider !== 'off');
   els.popAiExplain.classList.toggle('hidden', !aiEnabled);
@@ -1159,7 +1270,7 @@ async function mountOpenedPdf(payload) {
 
 function enableDocumentControls(enabled) {
   for (const el of [
-    els.btnSave, els.btnSaveAs, els.btnPrevPage, els.btnNextPage, els.pageInput,
+    els.btnSave, els.btnSaveAs, els.btnPrint, els.btnPrevPage, els.btnNextPage, els.pageInput,
     els.btnZoomOut, els.btnZoomIn, els.btnZoomFit, els.btnRegionMode, els.btnFillToggle,
     els.btnAddNote, els.btnReadingMode, els.btnSearch,
   ]) {
@@ -1398,24 +1509,25 @@ async function ensurePageRendered(pageIndex) {
   try {
     const page = await state.pdfDoc.getPage(pageIndex + 1);
     const viewport = page.getViewport({ scale: state.zoom });
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const renderScale = getCanvasRenderScale(viewport);
 
     pv.width = viewport.width;
     pv.height = viewport.height;
     pv.shell.style.width = `${viewport.width}px`;
     pv.shell.style.height = `${viewport.height}px`;
 
-    pv.canvas.width = Math.floor(viewport.width * dpr);
-    pv.canvas.height = Math.floor(viewport.height * dpr);
+    pv.canvas.width = Math.max(1, Math.floor(viewport.width * renderScale));
+    pv.canvas.height = Math.max(1, Math.floor(viewport.height * renderScale));
     pv.canvas.style.width = `${viewport.width}px`;
     pv.canvas.style.height = `${viewport.height}px`;
 
     const ctx = pv.canvas.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
 
     await page.render({
       canvasContext: ctx,
       viewport,
+      transform: renderScale !== 1 ? [renderScale, 0, 0, renderScale, 0, 0] : null,
     }).promise;
 
     // Render crisp PDF.js v5 TextLayer
@@ -1429,7 +1541,7 @@ async function ensurePageRendered(pageIndex) {
       pv.isImagePage = false;
       pv.shell.classList.remove('image-page');
       if (isSessionFontActive()) {
-        applySessionFontToCanvas(ctx, pv.canvas, viewport, dpr, textContent, null);
+        applySessionFontToCanvas(ctx, pv.canvas, viewport, renderScale, textContent, null);
       }
       const textLayer = new pdfjsLib.TextLayer({
         textContentSource: textContent,
@@ -1441,7 +1553,7 @@ async function ensurePageRendered(pageIndex) {
       // Cached OCR words available immediately (e.g., after zooming or switching Tek/Çift)!
       const cached = state.ocrCache.get(pageIndex);
       if (isSessionFontActive()) {
-        applySessionFontToCanvas(ctx, pv.canvas, viewport, dpr, null, cached.words);
+        applySessionFontToCanvas(ctx, pv.canvas, viewport, renderScale, null, cached.words);
       }
       mountOcrWordsToTextLayer(pv, cached.words);
     } else {
@@ -3486,6 +3598,75 @@ async function savePdfAs(flatten = false) {
 }
 
 // ---------------------------------------------------------------------------
+// Print Modal (Ctrl+P) — Toner-Friendly White Paper Printing
+// ---------------------------------------------------------------------------
+function openPrintModal() {
+  if (!state.pdfDoc) return;
+  els.printTotalPages.textContent = String(state.pageCount || 1);
+  els.printCurrentPage.textContent = String(state.currentPage || 1);
+  const annotatedRadio = els.printModal.querySelector('input[name="print-mode"][value="annotated"]');
+  if (annotatedRadio) annotatedRadio.checked = true;
+  for (const b of els.printRangeControl.querySelectorAll('.seg-btn')) {
+    b.classList.toggle('active', b.dataset.prange === 'all');
+  }
+  els.inpPrintRange.value = '';
+  els.inpPrintRange.classList.add('hidden');
+  els.btnPrintConfirm.disabled = false;
+  els.btnPrintConfirm.textContent = '🖨 Yazdır...';
+  els.printModal.classList.remove('hidden');
+}
+
+function closePrintModal() {
+  els.printModal.classList.add('hidden');
+}
+
+async function executePrint() {
+  if (!state.pdfDoc || !window.kenarAPI?.printPdf) return;
+  const modeInput = els.printModal.querySelector('input[name="print-mode"]:checked');
+  const includeAnnotations = !modeInput || modeInput.value === 'annotated';
+  const activeRangeBtn = els.printRangeControl.querySelector('.seg-btn.active');
+  const rangeMode = activeRangeBtn?.dataset.prange || 'all';
+
+  let pageRange = '';
+  if (rangeMode === 'current') {
+    pageRange = String(state.currentPage || 1);
+  } else if (rangeMode === 'custom') {
+    pageRange = els.inpPrintRange.value.trim();
+    if (!pageRange) {
+      showToast('Lütfen bir sayfa aralığı girin (Örn: 1-3, 5)', 2400);
+      els.inpPrintRange.focus();
+      return;
+    }
+  }
+
+  els.btnPrintConfirm.disabled = true;
+  els.btnPrintConfirm.textContent = '⏳ Hazırlanıyor...';
+  try {
+    const res = await window.kenarAPI.printPdf({
+      filePath: state.filePath,
+      includeAnnotations,
+      annotations: state.annotations.filter((a) => !a.ephemeral),
+      formValues: state.formValues,
+      author: state.config?.author || 'Okuyucu',
+      pageRange,
+    });
+    closePrintModal();
+    if (res?.canceled) {
+      showToast('Yazdırma iptal edildi', 1600);
+    } else if (res?.ok) {
+      showToast(`Yazdırmaya gönderildi (${res.pageCount || state.pageCount} sayfa) ✓`, 2200);
+    } else if (res?.failureReason) {
+      showToast(`Yazdırma başarısız: ${res.failureReason}`, 3500);
+    }
+  } catch (err) {
+    showToast(`Yazdırma hatası: ${err.message}`, 3800);
+  } finally {
+    els.btnPrintConfirm.disabled = false;
+    els.btnPrintConfirm.textContent = '🖨 Yazdır...';
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Settings & Config Modal
 // ---------------------------------------------------------------------------
 async function openSettingsModal() {
@@ -3685,6 +3866,7 @@ function bindEvents() {
   els.btnWelcomeSettings.addEventListener('click', openSettingsModal);
   els.btnSave.addEventListener('click', () => saveCurrentPdf(false));
   els.btnSaveAs.addEventListener('click', savePdfAs);
+  els.btnPrint.addEventListener('click', openPrintModal);
   els.btnUndo.addEventListener('click', undo);
   els.btnRedo.addEventListener('click', redo);
 
@@ -4038,6 +4220,45 @@ function bindEvents() {
     applySessionFontChange({ scaleChanged: scaleWasChanged || state.docFormat === 'markdown' });
   });
 
+  // 3-level Text Sharpness (Yumuşak | Net | Keskin HD) inside Paper Popover
+  els.popSharpnessControl.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    const mode = normalizeSharpness(btn.dataset.sharpness);
+    await setTextSharpness(mode, true);
+    const labels = { soft: 'Yumuşak', crisp: 'Net (2x HD)', hd: 'Keskin HD' };
+    showToast(`Yazı netliği: ${labels[mode]}`, 1500);
+  });
+
+  // Print Modal listeners
+  const setPrintRangeMode = (mode) => {
+    for (const b of els.printRangeControl.querySelectorAll('.seg-btn')) {
+      b.classList.toggle('active', b.dataset.prange === mode);
+    }
+    const isCustom = mode === 'custom';
+    els.inpPrintRange.classList.toggle('hidden', !isCustom);
+    if (isCustom) {
+      els.inpPrintRange.focus();
+      els.inpPrintRange.select();
+    }
+  };
+  els.printRangeControl.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    setPrintRangeMode(btn.dataset.prange);
+  });
+  els.btnClosePrint.addEventListener('click', closePrintModal);
+  els.btnPrintCancel.addEventListener('click', closePrintModal);
+  els.btnPrintConfirm.addEventListener('click', executePrint);
+  els.inpPrintRange.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      executePrint();
+    } else if (e.key === 'Escape') {
+      closePrintModal();
+    }
+  });
+
   // Reading Mode
   els.btnReadingMode.addEventListener('click', () => openReadingMode(state.currentPage));
   els.readingClose.addEventListener('click', () => {
@@ -4332,6 +4553,7 @@ function bindEvents() {
     if (e.ctrlKey || e.metaKey) {
       const k = e.key.toLowerCase();
       if (k === 'o') { e.preventDefault(); openPdfDialog(); return; }
+      if (k === 'p') { e.preventDefault(); openPrintModal(); return; }
       if (k === 's' && e.shiftKey) { e.preventDefault(); savePdfAs(); return; }
       if (k === 's') { e.preventDefault(); saveCurrentPdf(false); return; }
       if (k === 'f') {
@@ -4352,6 +4574,10 @@ function bindEvents() {
 
     // Ignore single-letter shortcuts while typing inside any input/textarea or while modals are open
     if (isEditableTarget(e.target)) return;
+    if (!els.printModal.classList.contains('hidden')) {
+      if (e.key === 'Escape') closePrintModal();
+      return;
+    }
     if (!els.settingsModal.classList.contains('hidden')) return;
     if (!els.unsavedModal.classList.contains('hidden')) return;
     if (state.readingModeOpen) {

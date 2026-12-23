@@ -575,6 +575,129 @@ export function embedAnnotationsIntoPdf(
 }
 
 /**
+ * Parses a human-friendly 1-based page range string (e.g. "1-3, 5, 8-10")
+ * into a sorted, deduplicated list of 0-based page indices.
+ */
+export function parsePageRange(rangeSpec, pageCount) {
+  const total = Math.max(0, Number(pageCount) || 0);
+  if (total === 0) return [];
+  const raw = String(rangeSpec || '').trim();
+  if (!raw || raw.toLowerCase() === 'all') {
+    return Array.from({ length: total }, (_, i) => i);
+  }
+  const picked = new Set();
+  const parts = raw.split(/[;,]+/);
+  for (const part of parts) {
+    const token = part.trim();
+    if (!token) continue;
+    const m = token.match(/^(\d+)\s*(?:[-–—]\s*(\d+))?$/);
+    if (!m) {
+      throw new Error(`Geçersiz sayfa aralığı: "${token}" (Örnek: 1-3, 5)`);
+    }
+    let start = parseInt(m[1], 10);
+    let end = m[2] ? parseInt(m[2], 10) : start;
+    if (start > end) [start, end] = [end, start];
+    const clampedStart = Math.max(1, Math.min(total, start));
+    const clampedEnd = Math.max(1, Math.min(total, end));
+    if (start > total || end < 1) continue;
+    for (let p = clampedStart; p <= clampedEnd; p++) {
+      picked.add(p - 1);
+    }
+  }
+  if (picked.size === 0) {
+    throw new Error(`Belirtilen sayfa aralığı belge sınırları dışında (1–${total}).`);
+  }
+  return Array.from(picked).sort((a, b) => a - b);
+}
+
+/**
+ * Prepares a toner-friendly (pure white background) printable PDF buffer:
+ * - includeAnnotations=true: bakes highlights, underlines, strikeouts, vocab lines,
+ *   FreeText fields, signatures/stamps, and AcroForm values cleanly onto pages.
+ * - includeAnnotations=false: strips managed annotations for a clean original printout.
+ * - Optionally subsets pages to the requested 0-based pageIndices.
+ */
+export function preparePrintPdf(
+  sourceBytes,
+  {
+    includeAnnotations = true,
+    includeNoteIcons = false,
+    annotations = [],
+    formValues = null,
+    author = 'Okuyucu',
+    pageRange = '',
+  } = {},
+) {
+  const bytes = sourceBytes instanceof Uint8Array ? sourceBytes : new Uint8Array(sourceBytes);
+  let workingBytes;
+
+  if (includeAnnotations) {
+    const printableAnnots = (annotations || []).filter((ann) => {
+      if (!ann || ann.ephemeral) return false;
+      if (!includeNoteIcons && ann.type === 'note') return false;
+      return true;
+    });
+    workingBytes = embedAnnotationsIntoPdf(bytes, printableAnnots, author, formValues, true);
+  } else {
+    const cleaned = loadPdfAndAnnotations(bytes);
+    workingBytes = cleaned.displayBytes;
+  }
+
+  const srcDoc = mupdf.Document.openDocument(workingBytes, 'application/pdf').asPDF();
+  if (!srcDoc) {
+    throw new Error('Yazdırılacak belge geçerli bir PDF değil.');
+  }
+  const totalPages = srcDoc.countPages();
+  const pageIndices = parsePageRange(pageRange, totalPages);
+
+  if (pageIndices.length === totalPages && pageIndices.every((idx, pos) => idx === pos)) {
+    return {
+      pdfBytes: Buffer.from(workingBytes),
+      pageCount: totalPages,
+      pageIndices,
+    };
+  }
+
+  const subsetDoc = new mupdf.PDFDocument();
+  for (const idx of pageIndices) {
+    subsetDoc.graftPage(-1, srcDoc, idx);
+  }
+  const subsetBytes = subsetDoc.saveToBuffer('compress').asUint8Array();
+  return {
+    pdfBytes: Buffer.from(subsetBytes),
+    pageCount: pageIndices.length,
+    pageIndices,
+  };
+}
+
+/**
+ * Renders every page of a prepared printable PDF to crisp pure-white PNGs
+ * inside `outDir` so Electron's native OS print dialog prints accurately
+ * without CSS dark-mode/sepia filter interference.
+ */
+export function renderPdfPagesForPrint(pdfBytes, outDir) {
+  const bytes = pdfBytes instanceof Uint8Array ? pdfBytes : new Uint8Array(pdfBytes);
+  const doc = mupdf.Document.openDocument(bytes, 'application/pdf');
+  const count = doc.countPages();
+  // Smart DPI scaling: 216 DPI for <=15 pages, 162 DPI for <=50 pages, 126 DPI for very long books
+  const scale = count <= 15 ? 3.0 : count <= 50 ? 2.25 : 1.75;
+  fs.mkdirSync(outDir, { recursive: true });
+
+  const pages = [];
+  for (let p = 0; p < count; p++) {
+    const page = doc.loadPage(p);
+    const [x0, y0, x1, y1] = page.getBounds();
+    const widthPt = Math.max(72, Math.round((x1 - x0) * 100) / 100);
+    const heightPt = Math.max(72, Math.round((y1 - y0) * 100) / 100);
+    const pix = page.toPixmap(mupdf.Matrix.scale(scale, scale), mupdf.ColorSpace.DeviceRGB, false);
+    const pngPath = path.join(outDir, `page-${p}.png`);
+    fs.writeFileSync(pngPath, Buffer.from(pix.asPNG()));
+    pages.push({ pageIndex: p, pngPath, widthPt, heightPt });
+  }
+  return pages;
+}
+
+/**
  * Atomically writes bytes to disk (write temp file -> rename) to prevent corruption.
  */
 export function writeFileAtomic(targetPath, buffer) {

@@ -20,7 +20,8 @@ An open-source, cross-platform (**Windows, Linux, Docker / Web**) PDF, EPUB & Ma
 - **Single-Page & 2-Page Book Spread View:** Switch between single-page and side-by-side 2-page spread with margin notes automatically docking to the left/right outer margins.
 - **Fill & Sign + AcroForm Support:** Add text (`T`), checkmarks (`✓`), crosses (`✗`), and transparent drawn/PNG signatures (`✒`) to flat PDFs, fill interactive AcroForm fields, and optionally **Flatten & Save** permanently.
 - **Vocabulary Glossary (*Lügat*) & Optional Local/Cloud AI:** Press `K` on any word for dotted underline + hover definition via free open dictionaries (TDK / Free Dictionary / Wiktionary) with Anki (`.tsv`) & Markdown export. Optionally connect **local Ollama**, **LM Studio**, OpenRouter, Groq, OpenAI, or Google Gemini for inline translation and commentary (off by default).
-- **Eye-Friendly Themes & WCAG Paper/Ink Contrast:** 5 reading themes (Sepia, Sage, Night, Amber Night, Light), custom PDF paper color picker, and automatic WCAG `>= 4.5:1` contrast protection.
+- **Eye-Friendly Themes, WCAG Paper/Ink Contrast, Session Font & 3-Level Text Sharpness:** 5 reading themes (Sepia, Sage, Night, Amber Night, Light), custom PDF paper color picker with automatic WCAG `>= 4.5:1` contrast protection, session-only font switcher, and 3-level **Text Sharpness (`Soft | Crisp 2x | Sharp HD`)** inside the Paper popover.
+- **Toner-Friendly Printing (`Ctrl+P`):** Print with embedded highlights, filled forms, and signatures — or print the clean original document — with custom page ranges and automatic pure-white paper protection even in Dark Mode.
 
 ### Quick Start
 
@@ -74,10 +75,11 @@ Göz yormayan, tek harfle çok renkli alt çizgi/boyama yapan, sabitlenebilir ve
   - Bilmediğin bir kelimeyi seçip `K` tuşuna basınca altında zarif **noktalı alt çizgi** oluşur; fareyle üzerine gelince (**hover**) anlam kartı çıkar.
   - AI kapalıyken bile **API'siz açık sözlüklerden (TDK / Free Dictionary / Vikisözlük)** otomatik anlam çeker; hem **Bu Kitap** hem de tüm kitaplarını birleştiren **Külliyat (`vocabulary.json`)** havuzunda toplar ve **Anki (`.tsv`) / Markdown** olarak dışa aktarır.
   - İstersen **Ayarlar → AI & Sözlük** altından **Yerel Ollama (API'siz, %100 offline)**, **LM Studio / llama.cpp**, **OpenRouter / Groq / OpenAI** veya **Google Gemini** bağlayarak seçili pasajları tek tıkla kenar baloncuğu olarak çevirip yorumlatabilirsin. Varsayılan olarak kapalıdır ve arayüzde kalabalık yapmaz.
-- **Göz Dostu Temalar, Özel PDF Kağıt Rengi & Otomatik Yazı Kontrastı:**
+- **Göz Dostu Temalar, Özel PDF Kağıt Rengi, Oturum Fontu & 3 Kademeli Yazı Netliği:**
   - 5 okuma teması: **Sıcak Kağıt (Sepya)**, **Adaçayı**, **Gece Modu**, **Amber Gece**, **Aydınlık** + Parlaklık/Kontrast ayarı.
-  - Üst çubuktaki **Kağıt** seçicisiyle beyaz PDF sayfalarını istediğin herhangi bir renge dönüştürebilirsin.
-  - **WCAG Otomatik Yazı Kontrastı:** Yazı rengi seçtiğin kağıt rengine göre otomatik ayarlanır; manuel seçtiğin yazı rengi kağıt rengiyle görünmeyecek kadar yakınsa (`< 4.5:1`) okunabilirliği korumak için otomatik kontrast koruması devreye girer.
+  - Üst çubuktaki **Kağıt** menüsü içinden: özel kağıt/yazı rengi (**WCAG `>= 4.5:1` otomatik kontrast korumalı**), **oturuma özel font & boyut seçimi** ve **Yazı Netliği (`Yumuşak | Net | Keskin HD`)** ayarını tek tıkla değiştirebilirsin.
+- **Toner Dostu Yazdırma (`Ctrl+P`):**
+  - İster çizimler, doldurulan formlar ve imzalarla ister temiz ham belge olarak; tüm sayfalar, geçerli sayfa veya özel sayfa aralığı (`1-3, 5`) seçerek çıktı alabilirsin. Ekranda Gece Modu veya renkli kağıt açık olsa bile yazıcıya otomatik **saf beyaz arka plan** gönderilir.
 - **Özelleştirilebilir `config.json` + Uygulama İçi Ayarlar:**
   - Hem uygulama içi **Ayarlar (⚙)** penceresinden hem de `config.json` dosyasından istediğin harfi istediğin renk ve işleme atayabilirsin.
 
@@ -151,7 +153,7 @@ npm run web
 | `K` | Kelime / Lügat | Turkuaz |
 | `H` | Kenar notu görünürlüğünü değiştir (Sabit / Tümü / Gizle) | — |
 
-Diğer kısayollar: `Ctrl+O` (Aç), `Ctrl+S` (PDF'e Gömerek Kaydet), `Ctrl+Shift+S` (Farklı Kaydet), `Ctrl+Z` / `Ctrl+Y` (Geri Al / Yinele), `Ctrl+F` (Ara), `Ctrl + Tekerlek` (Yakınlaştır).
+Diğer kısayollar: `Ctrl+O` (Aç), `Ctrl+S` (PDF'e Gömerek Kaydet), `Ctrl+Shift+S` (Farklı Kaydet), `Ctrl+P` (Yazdır), `Ctrl+Z` / `Ctrl+Y` (Geri Al / Yinele), `Ctrl+F` (Ara), `Ctrl + Tekerlek` (Yakınlaştır).
 
 ### Test
 

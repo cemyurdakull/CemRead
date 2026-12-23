@@ -6,6 +6,9 @@ import * as mupdf from 'mupdf';
 import {
   loadPdfAndAnnotations,
   embedAnnotationsIntoPdf,
+  parsePageRange,
+  preparePrintPdf,
+  renderPdfPagesForPrint,
   writeFileAtomic,
 } from '../src/main/pdfEngine.mjs';
 import {
@@ -453,7 +456,50 @@ async function runTests() {
   assert.ok(readmeScaled.pageCount >= readmeLoaded.pageCount, 'Oturum font büyütmesi (135%) sayfalamayı yeniden akıtmalı');
   assert.equal(readmeScaled.layout.fontSize, readmeLoaded.layout.fontSize, 'Oturum font ölçeği kalıcı belge layout değerini bozmamalı');
 
-  console.log('\n✅ TÜM TESTLER BAŞARIYLA GEÇTİ! PDF, EPUB, Markdown (.md), OCR, Fill & Sign, Flatten, Lügat ve Türkçe karakterler %100 sağlam.');
+  console.log('12) Yazdırma (Print) motoru, sayfa aralığı ayrıştırma ve toner dostu beyaz kağıt çıktısı doğrulanıyor...');
+  assert.deepEqual(parsePageRange('', 5), [0, 1, 2, 3, 4]);
+  assert.deepEqual(parsePageRange('1-2, 4, 2', 5), [0, 1, 3]);
+  assert.deepEqual(parsePageRange('5-3', 5), [2, 3, 4]);
+  assert.throws(() => parsePageRange('abc', 5));
+  assert.throws(() => parsePageRange('9-12', 5));
+
+  const printAnnotRes = preparePrintPdf(originalPdf, {
+    includeAnnotations: true,
+    annotations: fillAnnots,
+    author: 'Cem',
+    pageRange: '1',
+  });
+  assert.equal(printAnnotRes.pageCount, 1);
+  assert.ok(printAnnotRes.pdfBytes.length > originalPdf.length, 'Çizimli yazdırma PDF boyutu açıklamaları içermeli');
+
+  const printCleanRes = preparePrintPdf(filledBytes, {
+    includeAnnotations: false,
+    pageRange: '1',
+  });
+  assert.equal(printCleanRes.pageCount, 1);
+  const printCleanCheck = loadPdfAndAnnotations(printCleanRes.pdfBytes);
+  assert.equal(printCleanCheck.annotations.length, 0, 'Temiz yazdırma çıktısında gömülü çizim olmamalı');
+
+  const printTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cemread-print-test-'));
+  try {
+    const renderedPrintPages = renderPdfPagesForPrint(printAnnotRes.pdfBytes, printTmpDir);
+    assert.equal(renderedPrintPages.length, 1);
+    assert.ok(fs.existsSync(renderedPrintPages[0].pngPath));
+    assert.ok(fs.statSync(renderedPrintPages[0].pngPath).size > 2000);
+  } finally {
+    fs.rmSync(printTmpDir, { recursive: true, force: true });
+  }
+
+  // Multi-page subsetting test using README PDF
+  if (readmeLoaded.pageCount >= 2) {
+    const subsetPrint = preparePrintPdf(readmeLoaded.renderedPdfBytes, {
+      includeAnnotations: false,
+      pageRange: '2',
+    });
+    assert.equal(subsetPrint.pageCount, 1);
+  }
+
+  console.log('\n✅ TÜM TESTLER BAŞARIYLA GEÇTİ! PDF, EPUB, Markdown (.md), OCR, Fill & Sign, Flatten, Lügat, Print ve Türkçe karakterler %100 sağlam.');
 }
 
 runTests().catch((err) => {
